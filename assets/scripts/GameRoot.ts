@@ -381,17 +381,24 @@ export class GameRoot extends Component {
             }
         }, this);
         ebNode.on(EditBox.EventType.EDITING_RETURN, () => this.commitNickname(eb, hint), this);
-        // H5 端输入框是原生 input，直接在其上做实时拦截，保证超长/非法字符当场被挡掉
+        // H5 端输入框是原生 input，直接在其上做实时拦截，保证超长/非法字符当场被挡掉。
+        // 注意：中文输入法组合期间（拼音/候选词）el.value 是未上屏的拼音缓冲，此时不能清洗或回写 value，
+        // 否则会打断 composition，造成中文永远无法上屏（英文/数字无组合过程，故不受影响）。
         this.scheduleOnce(() => {
             if (typeof document === 'undefined') return;
             const el = document.activeElement as HTMLInputElement | null;
             if (!el || el.tagName !== 'INPUT' || (el as any).__nickBound) return;
             (el as any).__nickBound = true;
-            const onInput = () => {
+            let composing = false;
+            el.addEventListener('compositionstart', () => { composing = true; });
+            el.addEventListener('compositionend', () => { composing = false; });
+            const onInput = (e: Event) => {
+                // 组合中的拼音缓冲不参与校验，等上屏（compositionend 后的正式值）再处理
+                if (composing || (e as any).isComposing) return;
                 const s = this.sanitizeNickname(el.value);
                 if (s.text !== el.value) {
                     el.value = s.text;
-                    try { el.setSelectionRange(s.text.length, s.text.length); } catch (e) { /* 忽略 */ }
+                    try { el.setSelectionRange(s.text.length, s.text.length); } catch (err) { /* 忽略 */ }
                     if (eb.isValid) eb.string = s.text;
                 }
                 if (hint.isValid) {

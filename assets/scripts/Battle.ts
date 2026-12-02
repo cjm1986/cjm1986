@@ -1505,7 +1505,9 @@ export class Battle {
         // 每次释放都消耗一次广告激活资格，下一次充能重新走广告流程
         this.ultAdState = 'idle';
         this.breakUltChain();
-        this.shout(forced ? '绝境·大招' : '大招', 3);
+        // 只保留飘字与震屏，不再画释放时的红色大圆环（原 shout 内的红线）
+        this.spawnFloat(forced ? '绝境·大招' : '大招', this.player.x, this.player.y + 130, '#FFC857', 1.8, 1200);
+        this.shake = Math.max(this.shake, 3);
         this.spawnUltShot();
     }
 
@@ -1712,8 +1714,7 @@ export class Battle {
     private shout(text: string, shake: number): void {
         this.spawnFloat(text, this.player.x, this.player.y + 130, '#FFC857', 1.8, 1200);
         this.shake = Math.max(this.shake, shake);
-        const color = (text.indexOf('觉醒') >= 0 || text.indexOf('狂暴') >= 0) ? '#FFC857' : '#FF6B35';
-        this.spawnShock(this.player.x, this.player.y, Math.max(this.W, this.H) * 0.7, color, 800);
+        this.spawnShock(this.player.x, this.player.y, Math.max(this.W, this.H) * 0.7, '#FFC857', 800);
     }
 
     private rewardRunKills(normalCount: number, bossCount: number): void {
