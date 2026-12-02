@@ -255,9 +255,6 @@ export class Battle {
     private ultBreakRings: {
         x: number; y: number; r: number; maxR: number; life: number; maxLife: number;
     }[] = [];
-    private ultBreakBanner: {
-        node: Node; op: UIOpacity; x: number; baseY: number; life: number; maxLife: number;
-    } | null = null;
     private _lastUltChainBroken = false;
 
     private runLevel = 1;
@@ -2592,27 +2589,9 @@ export class Battle {
         // 两层细环：最大半径约 92px，快速淡出
         this.ultBreakRings.push({ x: pos.x, y: pos.y, r: 34, maxR: 92, life: 380, maxLife: 380 });
         this.ultBreakRings.push({ x: pos.x, y: pos.y, r: 34, maxR: 54, life: 260, maxLife: 260 });
-        this.showUltBreakBanner(pos.x, pos.y + 84);
     }
 
-    private showUltBreakBanner(x: number, y: number): void {
-        if (this.ultBreakBanner && this.ultBreakBanner.node.isValid) {
-            this.ultBreakBanner.node.destroy();
-        }
-        const n = mkNode(this.hud, 'UltBreakBanner', x, y, 150, 34);
-        const bg = n.addComponent(Graphics);
-        bg.fillColor = hex('#120C06', 205);
-        bg.roundRect(-70, -15, 140, 30, 10);
-        bg.fill();
-        bg.strokeColor = hex('#FFD36B', 220);
-        bg.lineWidth = 1.5;
-        bg.roundRect(-70, -15, 140, 30, 10);
-        bg.stroke();
-        mkLabel(n, '碎链·大招', 18, '#FFD36B', 0, 0, 136, 30, { bold: true });
-        this.ultBreakBanner = { node: n, op: setOpacity(n, 0), x, baseY: y, life: 760, maxLife: 760 };
-    }
-
-    // 每帧推进碎片、冲击波、短标；全部基于 HUD 坐标，不影响场景镜头
+    // 每帧推进碎片、冲击波；全部基于 HUD 坐标，不影响场景镜头
     private updateUltBreakFx(dtMs: number): void {
         const r = this.hudRefs;
         const g: Graphics = r && r.ultBreakG;
@@ -2654,19 +2633,6 @@ export class Battle {
             g.strokeColor = hex('#FFD36B', Math.round(180 * (1 - p)));
             g.circle(ring.x, ring.y, ring.r);
             g.stroke();
-        }
-        if (this.ultBreakBanner) {
-            const b = this.ultBreakBanner;
-            b.life -= dtMs;
-            const p = 1 - b.life / b.maxLife;
-            b.node.setPosition(b.x, b.baseY + Math.min(1, p * 3) * 16, 0);
-            const fadeIn = Math.min(1, p / 0.1);
-            const fadeOut = Math.min(1, b.life / 220);
-            b.op.opacity = Math.round(255 * Math.max(0, Math.min(fadeIn, fadeOut)));
-            if (b.life <= 0) {
-                b.node.destroy();
-                this.ultBreakBanner = null;
-            }
         }
     }
 
@@ -3099,7 +3065,7 @@ export class Battle {
             this.hitGlowOp.opacity = 0;
         }
 
-        // 碎链熔断：断链碎片、按钮冲击波与“碎链·大招”短标
+        // 碎链熔断：断链碎片与按钮冲击波
         this.updateUltBreakFx(dtMs);
 
         // 背景火光
