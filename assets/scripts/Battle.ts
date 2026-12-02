@@ -303,13 +303,14 @@ export class Battle {
         this.buildCave();
         this.fxBack = mkNode(this.world, 'FxBack');
         this.pickupLayer = mkNode(this.world, 'Pickups');
-        this.waveLayer = mkNode(this.world, 'Waves');
         this.monsterLayer = mkNode(this.world, 'Monsters');
         this.bossLayer = mkNode(this.world, 'Bosses');
         // 底部链条牢笼栅栏：压在所有怪物之上，怪只能隔着栅栏攻击
         this.fenceNode = mkNode(this.world, 'Fence');
         this.fenceY = GROUND_Y + 58 * K;
         this.drawFence();
+        // 普通刀光 Wave 层：压在底部栅栏之上，贴近底部释放的刀光不会被栅栏遮住
+        this.waveLayer = mkNode(this.world, 'Waves');
         this.fxFront = mkNode(this.world, 'FxFront');
         this.playerNode = mkNode(this.world, 'Player');
         // 技能特效独立层：狂暴飞行与终极刀光都盖在人物和怪物之上
