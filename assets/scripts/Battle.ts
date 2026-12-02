@@ -4,11 +4,11 @@ import {
 } from 'cc';
 import * as GD from './GameData';
 import {
-    save, persist, recordTopRun, refreshSkinUnlocks, consumeResumeRun, AWAKEN_MAX,
+    save, persist, recordTopRun, refreshSkinUnlocks, consumeResumeRun,
 } from './SaveData';
 import { sliceAtlas } from './Atlas';
 import {
-    coverSprite, hex, mkLabel, mkNode, mkRect, mkSprite, setOpacity, tap,
+    hex, mkLabel, mkNode, mkRect, mkSprite, setOpacity, tap,
 } from './UIKit';
 
 export interface BattleResult {
@@ -90,8 +90,6 @@ const MOB_ART_SCALE = 0.76;
 // （normal 124/128、elite 279/288、boss 465/480、super 744/768），
 // 精灵中心需上移 (0.96875-0.5) 倍格高，脚底才正好落在节点原点。
 const MOB_FOOT_ANCHOR = 0.46875;
-// 觉醒卡默认选择倒计时：到期自动选推荐位
-const LEVELUP_AUTO_MS = 5000;
 // 16 套怪物按累计击杀数分档出场：普通档常驻，精英/大BOSS/超级BOSS 依次解锁
 const MOB_TIER_SETS: Record<string, string[]> = {
     normal: ['murloc', 'gargoyle', 'orcgrunt'],
@@ -171,12 +169,7 @@ export class Battle {
 
     private clock = 0;
     private paused = false;
-    private levelUpOpen = false;
     private ended = false;
-    private levelUpChoices: GD.RunUpgradeDef[] = [];
-    private levelUpChoiceAt = 0;
-    private levelUpOverlay: Node | null = null;
-    private levelUpCountdown: Label | null = null;
     private pauseOverlay: Node | null = null;
 
     private player = { x: 0, y: 0 };
@@ -259,7 +252,6 @@ export class Battle {
 
     private runLevel = 1;
     private runXP = 0;
-    private pendingLevelUps = 0;
     private build: GD.RunBuild = { haste: 0, haste2: 0, leech: 0, leech2: 0, crit: 0, crit2: 0 };
     private runEnergyTotal = 0;
     // 本局累计觉醒点数：HUD 实时显示，击杀时同步计入存档，回牢笼逐条手动升级
@@ -868,15 +860,6 @@ export class Battle {
             persist();
         }
 
-        if (this.levelUpOpen) {
-            if (this.levelUpCountdown && this.levelUpCountdown.isValid) {
-                const remain = Math.max(0, Math.ceil((LEVELUP_AUTO_MS - (Date.now() - this.levelUpChoiceAt)) / 1000));
-                this.levelUpCountdown.string =
-                    `${remain} 秒后默认第 ${this.defaultLevelUpIndex() + 1} 项 · 点击卡片选择`;
-            }
-            if (Date.now() - this.levelUpChoiceAt >= LEVELUP_AUTO_MS) this.chooseRunUpgrade(this.defaultLevelUpIndex());
-            return;
-        }
         if (this.paused) return;
 
         const scale = this.clock < this.slowMotionUntil ? 0.3 : 1;
@@ -1647,7 +1630,7 @@ export class Battle {
     // 飞行推进 + 本帧路径扫掠判定；命中即炸开，未命中飞到尽头淡出
     private updateUltShot(dtMs: number): void {
         const u = this.ultShot;
-        if (!u || this.paused || this.levelUpOpen || this.ended) return;
+        if (!u || this.paused || this.ended) return;
         if (u.fade > 0) {
             u.fade -= dtMs;
             u.op.opacity = Math.max(0, Math.round(220 * Math.max(0, u.fade) / 220));
@@ -1695,7 +1678,7 @@ export class Battle {
     // 炸开刀光：快速放大并渐隐，结束后销毁
     private updateUltBurst(dtMs: number): void {
         const b = this.ultBurst;
-        if (!b || this.paused || this.levelUpOpen || this.ended) return;
+        if (!b || this.paused || this.ended) return;
         b.life -= dtMs;
         const p = Math.max(0, Math.min(1, 1 - b.life / b.maxLife));
         const grow = 1 - (1 - p) * (1 - p);
@@ -1762,60 +1745,6 @@ export class Battle {
         // 觉醒点数：击杀直接积累并同步入档，回牢笼觉醒页手动消费；不再弹三选一
         this.runAwakenPoints += amount;
         save.awakenPoints = Math.max(0, Math.floor((save.awakenPoints || 0) + amount));
-    }
-
-    private maybeOpenLevelUp(): void {
-        if (this.levelUpOpen || this.pendingLevelUps <= 0 || this.ended || this.paused) return;
-        const pool = GD.RUN_UPGRADES.filter(u => (this.build as any)[u.key] < u.maxLv);
-        for (let i = pool.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            const t = pool[i]; pool[i] = pool[j]; pool[j] = t;
-        }
-        this.levelUpChoices = pool.slice(0, 3);
-        if (!this.levelUpChoices.length) { this.pendingLevelUps = 0; return; }
-        this.levelUpOpen = true;
-        this.levelUpChoiceAt = Date.now();
-        this.buildLevelUpUI();
-    }
-
-    private defaultLevelUpIndex(): number {
-        let best = 0;
-        for (let i = 1; i < this.levelUpChoices.length; i++) {
-            if ((this.build as any)[this.levelUpChoices[i].key] < (this.build as any)[this.levelUpChoices[best].key]) best = i;
-        }
-        return best;
-    }
-
-    private chooseRunUpgrade(index: number): void {
-        if (!this.levelUpOpen) return;
-        const up = this.levelUpChoices[index];
-        if (!up) return;
-        (this.build as any)[up.key] = Math.min(up.maxLv, (this.build as any)[up.key] + 1);
-        // 背水一战：提升上限的同时把当前血量也抬上去
-        if (up.key === 'leech2') this.playerHP = Math.min(this.playerMaxHP(), this.playerHP + 20);
-        // 累计流派觉醒次数，供牢笼「觉醒」页查看（上限 999）
-        save.awaken[up.key] = Math.min(AWAKEN_MAX, (save.awaken[up.key] || 0) + 1);
-        this.drawRangeRing();
-        this.pendingLevelUps = Math.max(0, this.pendingLevelUps - 1);
-        if (this.pendingLevelUps > 0 && !GD.allRunSkillsMaxed(this.build)) {
-            const pool = GD.RUN_UPGRADES.filter(u => (this.build as any)[u.key] < u.maxLv);
-            for (let i = pool.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1));
-                const t = pool[i]; pool[i] = pool[j]; pool[j] = t;
-            }
-            this.levelUpChoices = pool.slice(0, 3);
-            if (this.levelUpChoices.length) {
-                this.levelUpChoiceAt = Date.now();
-                this.buildLevelUpUI();
-                return;
-            }
-        }
-        this.pendingLevelUps = 0;
-        this.levelUpOpen = false;
-        this.levelUpChoices = [];
-        if (this.levelUpOverlay && this.levelUpOverlay.isValid) this.levelUpOverlay.destroy();
-        this.levelUpOverlay = null;
-        this.levelUpCountdown = null;
     }
 
     // ===== 拾取 =====
@@ -1892,7 +1821,6 @@ export class Battle {
                 ch.node.destroy();
                 this.chests.splice(i, 1);
                 this.openChest(tier);
-                if (this.levelUpOpen) return;
             } else {
                 const step = Math.min(dist, Math.min(900, 160 + (ch.age - 250) * 0.55) * dtMs / 1000 * K);
                 ch.x += dx / dist * step;
@@ -2172,8 +2100,6 @@ export class Battle {
         if (this.ended) return;
         this.ended = true;
         save.run = null; // 一局结束，清除可续进度
-        this.levelUpOpen = false;
-        if (this.levelUpOverlay && this.levelUpOverlay.isValid) this.levelUpOverlay.destroy();
         if (this.pauseOverlay && this.pauseOverlay.isValid) this.pauseOverlay.destroy();
         const g = this.computeGold();
         // 本局军资大部分已在战斗过程中入账，这里只补记剩余差额
@@ -2841,7 +2767,7 @@ export class Battle {
     }
 
     private pauseGame(): void {
-        if (this.levelUpOpen || this.ended) return;
+        if (this.ended) return;
         this.paused = true;
         // 暂停即入账当前军资，防止玩家直接回主界面或切后台丢失收益
         this.creditGoldProgress();
@@ -2871,102 +2797,6 @@ export class Battle {
         this.paused = false;
         if (this.pauseOverlay && this.pauseOverlay.isValid) this.pauseOverlay.destroy();
         this.pauseOverlay = null;
-    }
-
-    // 觉醒三选一：整屏觉醒背景 + 三张独立卡片
-    private buildLevelUpUI(): void {
-        if (this.levelUpOverlay && this.levelUpOverlay.isValid) this.levelUpOverlay.destroy();
-        const W = this.W, H = this.H;
-        const ov = mkNode(this.modal, 'LevelUp', 0, 0, W, H);
-        ov.addComponent(BlockInputEvents);
-
-        // 整屏背景，不透出战场
-        const awakenBg = this.sf('bg/awaken');
-        if (awakenBg) coverSprite(ov, awakenBg, W, H);
-        else mkRect(ov, '#070605', 0, 0, W, H, 255);
-        mkRect(ov, '#05030A', 0, 0, W, H, 86);
-
-        mkLabel(ov, '觉 醒', 30, '#FFD36B', 0, H / 2 - 74, W - 80, 40, { bold: true });
-        mkLabel(ov, `Lv.${this.runLevel} · 剩余 ${this.pendingLevelUps} 次`, 13, '#C9B58E',
-            0, H / 2 - 114, W - 80, 22, { bold: true });
-        mkRect(ov, '#FFC857', 0, H / 2 - 144, W - 150, 1, 80);
-
-        const count = this.levelUpChoices.length;
-        if (!count) { this.levelUpOverlay = ov; return; }
-
-        const colors: Record<string, string> = {
-            haste: '#FF8A3D', haste2: '#FF8A3D',
-            leech: '#44FF88', leech2: '#44FF88',
-            crit: '#FF6666', crit2: '#FF6666',
-        };
-        const highlight = this.defaultLevelUpIndex();
-
-        const gap = 16;
-        const cardW = (W - 40 - gap * (count - 1)) / count;
-        const cardH = 292;
-        const centerY = -90;
-
-        for (let i = 0; i < count; i++) {
-            const up = this.levelUpChoices[i];
-            const lv = (this.build as any)[up.key] as number;
-            const next = lv + 1;
-            const full = colors[up.key] || '#FFC857';
-            const active = i === highlight;
-            const accent = active ? this.lightenColor(full, 0.45) : full;
-            const rarity = next >= 10 ? { name: '传说', color: '#FFC857' }
-                : next >= 5 ? { name: '史诗', color: '#C77DFF' }
-                    : next >= 3 ? { name: '稀有', color: '#66CCFF' } : { name: '新悟', color: '#9A9A9A' };
-            const cx = (i - (count - 1) / 2) * (cardW + gap);
-            const cy = centerY;
-
-            // 投影；推荐项用流派色双层外发光，明显拉开亮度差
-            mkRect(ov, '#000000', cx, cy - 6, cardW + 8, cardH + 8, 110, 18);
-            if (active) {
-                mkRect(ov, accent, cx, cy, cardW + 26, cardH + 26, 20, 26, accent, 1);
-                mkRect(ov, accent, cx, cy, cardW + 12, cardH + 12, 60, 22, accent, 2.5);
-            }
-
-            // 实色卡面：流派主色描边 + 深色不透明底板，完全不透出背景
-            const card = mkNode(ov, 'Card', cx, cy, cardW, cardH);
-            mkRect(card, accent, 0, 0, cardW, cardH, 255, 18);
-            mkRect(card, this.cardPanelColor(up.key), 0, 0, cardW - 6, cardH - 6, 255, 16);
-            // 文字统一程序渲染，深底上走浅色
-            const cardLabel = (txt: string, size: number, color: string, x: number, y: number,
-                w: number, h: number, opts: any = {}) =>
-                mkLabel(card, txt, size, color, x, y, w, h, opts);
-
-            // 顶部居中胶囊标签：推荐 / 稀有度
-            const cap = mkRect(card, '#1B100A', 0, cardH / 2 - 34, 78, 28, 255, 14,
-                accent, active ? 2 : 1);
-            mkLabel(cap, active ? '推 荐' : rarity.name, 13, active ? '#FFE6B8' : '#E6D7C0',
-                0, 0, 78, 26, { bold: true });
-
-            // 大号标题 + 下方流派小标签
-            const titleLb = cardLabel(up.name, 27, '#FFF6E8', 0, cardH / 2 - 78,
-                cardW - 30, 34, { bold: true });
-            titleLb.overflow = Label.Overflow.SHRINK;
-            cardLabel(up.tag, 15, active ? accent : '#D8C6AC', 0, cardH / 2 - 108,
-                cardW - 30, 20, { bold: true });
-
-            // 中部大号效果描述：只保留技能名 / 流派标签 / 效果描述三块，去掉底部等级行
-            const descLb = cardLabel(up.desc(next, this.build), 19, '#F6EBD8',
-                0, -42, cardW - 40, 146, { lineHeight: 26, bold: true });
-            descLb.overflow = Label.Overflow.SHRINK;
-            tap(card, () => this.chooseRunUpgrade(i));
-        }
-
-        this.levelUpCountdown = mkLabel(ov, '', 12, '#B8A98C', 0, -H / 2 + 48, W - 80, 22);
-        this.levelUpOverlay = ov;
-    }
-
-    // 觉醒卡实色底板：按流派各给一整套不透明深色，白字对比清晰
-    private cardPanelColor(key: string): string {
-        const map: Record<string, string> = {
-            haste: '#3A1F0E', haste2: '#3A1F0E',
-            leech: '#0F3320', leech2: '#0F3320',
-            crit: '#3A1515', crit2: '#3A1515',
-        };
-        return map[key] || '#2A2018';
     }
 
     // 把颜色向白色提亮，用于推荐项边框与外发光

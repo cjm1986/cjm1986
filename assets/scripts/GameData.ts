@@ -229,9 +229,6 @@ export const RUN_UPGRADES: RunUpgradeDef[] = [
 export function xpNeed(level: number): number {
     return 8 + (level - 1) * 5;
 }
-export function allRunSkillsMaxed(b: RunBuild): boolean {
-    return RUN_UPGRADES.every(u => (b as any)[u.key] >= u.maxLv);
-}
 
 // ===== 牢笼「觉醒」：跨局累积的永久流派等级（上限 999）=====
 // 只有当前勾选的流派会在战斗里生效；每级收益与里程碑统一写进描述。
