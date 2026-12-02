@@ -1,0 +1,86 @@
+{
+  "package_version": 2,
+  "name": "autoatlas",
+  "version": "1.0.0",
+  "title": "AutoAtlas 双重打包检测",
+  "description": "检测自动图集成员是否在构建中仍保留原图/原纹理（离线、只读、免费）",
+  "author": "Xx",
+  "editor": ">=3.6.0",
+  "main": "./main.js",
+  "contributions": {
+    "builder": "./builder.js",
+    "menu": [
+      {
+        "path": "i18n:menu.extension/AutoAtlas 双重打包检测",
+        "label": "检测最近一次构建",
+        "message": "run-latest"
+      },
+      {
+        "path": "i18n:menu.extension/AutoAtlas 双重打包检测",
+        "label": "只检查图集配置（不需要构建）",
+        "message": "run-project"
+      },
+      {
+        "path": "i18n:menu.extension/AutoAtlas 双重打包检测",
+        "label": "打开结果面板",
+        "message": "open-panel"
+      }
+    ],
+    "messages": {
+      "run-latest": {
+        "methods": [
+          "runLatest"
+        ]
+      },
+      "run-project": {
+        "methods": [
+          "runProject"
+        ]
+      },
+      "open-panel": {
+        "methods": [
+          "openPanel"
+        ]
+      },
+      "get-report": {
+        "methods": [
+          "getReport"
+        ]
+      },
+      "locate": {
+        "methods": [
+          "locate"
+        ]
+      },
+      "report-updated": {
+        "methods": [
+          "reportUpdated"
+        ]
+      },
+      "open-report-dir": {
+        "methods": [
+          "openReportDir"
+        ]
+      },
+      "panel-refresh": {
+        "methods": [
+          "default.refresh"
+        ]
+      }
+    }
+  },
+  "panels": {
+    "default": {
+      "title": "AutoAtlas 双重打包检测",
+      "type": "dockable",
+      "main": "./panel.js",
+      "size": {
+        "min-width": 420,
+        "min-height": 320,
+        "width": 640,
+        "height": 520
+      }
+    }
+  },
+  "_storeId": "bfb6385a727c6125ef1faca261629911"
+}

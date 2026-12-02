@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" type="text/css" href="index.css">
+  <script type="text/javascript" src="index.js" defer></script>
+</head>
+
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="title" data-i18n="panel-title">Image Compression</div>
+      <div class="subtitle" data-i18n="subtitle">One-click compress PNG, JPG, WebP images in project assets</div>
+    </div>
+
+    <!-- 压缩引擎 -->
+    <div class="section">
+      <div class="section-header">
+        <span data-i18n="engine-section-title">Compression Engine</span>
+      </div>
+      <div class="section-body">
+        <div class="radio-group engine-mode-group">
+          <label class="radio-label">
+            <input type="radio" name="engineMode" value="auto" checked />
+            <span data-i18n="engine-mode-auto">Auto (sharp优先，否则内置)</span>
+          </label>
+          <label class="radio-label">
+            <input type="radio" name="engineMode" value="sharp" />
+            <span data-i18n="engine-mode-sharp">sharp (高压缩率)</span>
+          </label>
+          <label class="radio-label">
+            <input type="radio" name="engineMode" value="builtin" />
+            <span data-i18n="engine-mode-builtin">内置 (零依赖)</span>
+          </label>
+        </div>
+        <div id="engineStatus" class="hint"></div>
+      </div>
+    </div>
+
+    <!-- Node.js 配置 -->
+    <div class="section" id="nodeSection">
+      <div class="section-header">
+        <span data-i18n="node-section-title">Node.js Configuration</span>
+      </div>
+      <div class="section-body">
+        <div class="field">
+          <span class="label" data-i18n="node-path-label">Node.js Executable</span>
+          <div class="input-row">
+            <input id="nodePathInput" type="text" readonly data-i18n-placeholder="node-path-placeholder" placeholder="Node not detected — click Detect or Browse" />
+            <button id="detectNodeBtn" class="ghost-button" type="button" data-i18n="detect-node">Auto Detect</button>
+            <button id="browseNodeBtn" class="ghost-button" type="button" data-i18n="browse-node">Browse...</button>
+          </div>
+          <div id="nodeStatus" class="hint"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 一键压缩 -->
+    <div class="section one-click-section">
+      <button id="oneClickBtn" class="one-click-btn" data-i18n="one-click-compress">Compress All (One-Click)</button>
+    </div>
+
+    <!-- 文件扫描 -->
+    <div class="section">
+      <div class="actions-row">
+        <button id="scanBtn" data-i18n="scan-images">Scan Images</button>
+        <span id="scanSummary" class="hint"></span>
+      </div>
+
+      <div id="fileActions" class="file-actions is-hidden">
+        <span class="file-actions-label" data-i18n="file-actions-label">批量选择</span>
+        <div class="file-actions-buttons">
+          <button id="selectAllBtn" class="ghost-button small" type="button" data-i18n="select-all">全选</button>
+          <button id="deselectAllBtn" class="ghost-button small" type="button" data-i18n="deselect-all">取消全选</button>
+          <button id="selectAllPngBtn" class="ghost-button small" type="button" data-i18n="select-all-png">全选 PNG</button>
+          <button id="selectAllJpgBtn" class="ghost-button small" type="button" data-i18n="select-all-jpg">全选 JPEG</button>
+          <button id="selectAllWebpBtn" class="ghost-button small" type="button" data-i18n="select-all-webp">全选 WebP</button>
+        </div>
+        <span id="selectedCount" class="hint selected-count"></span>
+      </div>
+
+      <div id="fileListWrapper" class="file-list-wrapper is-hidden">
+        <div class="file-list-top-bar">
+          <input id="fileSearchInput" type="text" class="file-search-input"
+                 data-i18n-placeholder="filter-placeholder"
+                 placeholder="Filter images by name or path..." />
+          <div class="file-list-header">
+            <span class="col-check"></span>
+            <span class="col-name" data-i18n="column-name">Name</span>
+            <span class="col-path" data-i18n="column-path">Path</span>
+            <span class="col-size" data-i18n="column-size-before">Size</span>
+          </div>
+        </div>
+        <div id="fileList" class="file-list"></div>
+      </div>
+    </div>
+
+    <!-- 压缩设置 -->
+    <div class="section">
+      <div class="section-header collapsible" id="settingsSectionHeader">
+        <span class="toggle-icon" id="settingsToggle">▼</span>
+        <span data-i18n="compression-settings-title">Compression Settings</span>
+      </div>
+      <div class="section-body" id="settingsSectionBody">
+        <div class="slider-field">
+          <div class="slider-label-row">
+            <span class="label" data-i18n="jpeg-quality">JPEG Quality</span>
+            <span class="slider-value" id="jpegQualityValue">80</span>
+          </div>
+          <input type="range" id="jpegQuality" min="1" max="100" value="80" step="1" />
+          <span class="hint" data-i18n="jpeg-quality-desc">Lower = smaller file, lower quality.</span>
+        </div>
+
+        <div class="slider-field">
+          <div class="slider-label-row">
+            <span class="label" data-i18n="png-compression">PNG Compression Level</span>
+            <span class="slider-value" id="pngCompressionValue">9</span>
+          </div>
+          <input type="range" id="pngCompression" min="0" max="9" value="9" step="1" />
+          <span class="hint" data-i18n="png-compression-desc">0~9, higher = stronger compression.</span>
+        </div>
+
+        <div class="slider-field">
+          <div class="slider-label-row">
+            <span class="label" data-i18n="webp-quality">WebP Quality</span>
+            <span class="slider-value" id="webpQualityValue">80</span>
+          </div>
+          <input type="range" id="webpQuality" min="1" max="100" value="80" step="1" />
+          <span class="hint" data-i18n="webp-quality-desc">Lower = smaller file, lower quality.</span>
+        </div>
+
+        <div class="field-row resize-field" id="resizeField">
+          <div class="field half">
+            <span class="label" data-i18n="max-width">Max Width (0=unlimited)</span>
+            <input id="maxWidthInput" type="number" min="0" value="0" class="text-input" />
+          </div>
+          <div class="field half">
+            <span class="label" data-i18n="max-height">Max Height (0=unlimited)</span>
+            <input id="maxHeightInput" type="number" min="0" value="0" class="text-input" />
+          </div>
+        </div>
+        <span class="hint" data-i18n="resize-desc">Images exceeding size will be scaled down.</span>
+
+        <div class="field">
+          <span class="label" data-i18n="output-mode">Output Mode</span>
+          <div class="radio-group">
+            <label class="radio-label">
+              <input type="radio" name="outputMode" value="overwrite" checked />
+              <span data-i18n="overwrite-original">Overwrite originals</span>
+            </label>
+            <label class="radio-label">
+              <input type="radio" name="outputMode" value="new" />
+              <span data-i18n="create-new-files">Create new files</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="field is-hidden" id="suffixField">
+          <span class="label" data-i18n="new-file-suffix">New File Suffix</span>
+          <input id="suffixInput" type="text" value="_compressed" class="text-input" />
+          <span class="hint" data-i18n="suffix-desc">Added before the extension</span>
+        </div>
+
+        <div class="field" id="backupField">
+          <label class="checkbox-label">
+            <input type="checkbox" id="backupCheckbox" />
+            <span data-i18n="backup-originals">Backup originals before overwriting (.bak)</span>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- 进度 -->
+    <div id="progressSection" class="section is-hidden">
+      <div class="progress-bar-wrapper">
+        <div id="progressBar" class="progress-bar"></div>
+      </div>
+      <div id="progressText" class="progress-text" data-i18n="progress-status">Compressing 0/0</div>
+      <div class="progress-actions">
+        <button id="cancelBtn" class="ghost-button" data-i18n="cancel-compression">Cancel Compression</button>
+      </div>
+    </div>
+
+    <!-- 操作按钮 -->
+    <div class="actions-row" id="actionRow">
+      <button id="compressBtn" disabled data-i18n="compress-selected">Compress Selected</button>
+      <button id="previewBtn" disabled class="ghost-button" data-i18n="preview-compression">Preview Compression</button>
+    </div>
+
+    <!-- 结果 -->
+    <div id="resultsSection" class="section is-hidden">
+      <div class="results-header">
+        <span class="results-title" data-i18n="results-title">Results</span>
+      </div>
+      <div id="resultsSummary" class="results-summary"></div>
+      <div class="results-table-wrapper">
+        <table class="results-table">
+          <thead>
+            <tr>
+              <th data-i18n="column-name">Name</th>
+              <th data-i18n="column-size-before">Before</th>
+              <th data-i18n="column-size-after">After</th>
+              <th data-i18n="column-ratio">Saved</th>
+              <th data-i18n="column-status">Status</th>
+            </tr>
+          </thead>
+          <tbody id="resultsBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</body>
+
+</html>

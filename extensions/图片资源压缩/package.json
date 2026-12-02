@@ -1,0 +1,36 @@
+{
+  "$schema": "./@types/schema/package/index.json",
+  "package_version": 2,
+  "name": "citrus-image-compression",
+  "version": "1.0.0",
+  "description": "One-click image compression with sharp and builtin engines (PNG, JPEG, WebP)",
+  "author": "Citrus_ImageCompression",
+  "main": "./dist/main.js",
+  "editor": ">=3.8.0",
+  "scripts": {
+    "install-deps": "npm install",
+    "postinstall": "node -e \"try{const p=require('child_process').execSync('node -p process.execPath').toString().trim();require('fs').writeFileSync('node-path.json',JSON.stringify({nodePath:p},null,2));}catch(e){}\""
+  },
+  "dependencies": {
+    "sharp": "^0.33.5"
+  },
+  "contributions": {
+    "menu": [
+      {
+        "path": "i18n:menu.extension/Citrus_ImageCompression",
+        "label": "i18n:citrus-image-compression.menu-open-panel",
+        "message": "open-image-compress-panel"
+      }
+    ],
+    "messages": {
+      "open-image-compress-panel": {
+        "public": true,
+        "description": "Open Citrus image compression panel",
+        "methods": [
+          "openCompressPanel"
+        ]
+      }
+    }
+  },
+  "_storeId": "96b83f5631bbb83f552d9764934a5718"
+}

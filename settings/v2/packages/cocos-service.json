@@ -1,0 +1,34 @@
+{
+  "__version__": "3.0.7",
+  "game": {
+    "app_id": "660526029",
+    "c_id": "0",
+    "name": "碎链者"
+  },
+  "appConfigMaps": [
+    {
+      "app_id": "UNKNOW",
+      "config_id": "cd7aed"
+    },
+    {
+      "app_id": "660526029",
+      "config_id": "02b822"
+    }
+  ],
+  "configs": [
+    {
+      "app_id": "UNKNOW",
+      "config_id": "cd7aed",
+      "config_name": "Default",
+      "config_remarks": "",
+      "services": []
+    },
+    {
+      "app_id": "660526029",
+      "config_id": "02b822",
+      "config_name": "Default",
+      "config_remarks": "",
+      "services": []
+    }
+  ]
+}

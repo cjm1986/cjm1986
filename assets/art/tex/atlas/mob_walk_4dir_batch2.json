@@ -1,0 +1,6053 @@
+{
+  "id": "mob_walk_4dir_batch2",
+  "version": 1,
+  "desc": "艾泽拉斯幸存者怪物行走图 第二批 16 套（普通3 / 精英5 / BOSS5 / 超级BOSS3），透明底 PNG，四向 × 3 帧行走",
+  "cellByTier": {
+    "normal": 128,
+    "elite": 288,
+    "boss": 480,
+    "super": 768
+  },
+  "sheet": {
+    "columns": 3,
+    "rows": 4
+  },
+  "rowOrder": [
+    "down",
+    "left",
+    "right",
+    "up"
+  ],
+  "rowMeaning": {
+    "down": "朝下/正面",
+    "left": "朝左",
+    "right": "朝右",
+    "up": "朝背/背面"
+  },
+  "columns": {
+    "0": "接触步 A",
+    "1": "抬腿过渡",
+    "2": "接触步 B"
+  },
+  "actions": {
+    "walk": {
+      "desc": "行走（本批唯一动作段，192 帧全部属于行走）",
+      "frameOrder": [
+        0,
+        1,
+        2,
+        1
+      ],
+      "fps": 9,
+      "loop": true
+    }
+  },
+  "missingActions": [
+    "idle 待机",
+    "attack 攻击",
+    "hit 受击",
+    "death 死亡"
+  ],
+  "baseline": {
+    "desc": "脚底按距格底 cell/32 对齐：normal 4px / elite 9px / boss 15px / super 24px；个别套有 1-5px 偏差，见 sets[].footYSet",
+    "gapToCellBottomByTier": {
+      "normal": 4,
+      "elite": 9,
+      "boss": 15,
+      "super": 24
+    }
+  },
+  "cocos": {
+    "spriteAtlasSlice": {
+      "cols": 3,
+      "rows": 4
+    },
+    "frameIndexOrder": [
+      "down_0",
+      "down_1",
+      "down_2",
+      "left_0",
+      "left_1",
+      "left_2",
+      "right_0",
+      "right_1",
+      "right_2",
+      "up_0",
+      "up_1",
+      "up_2"
+    ],
+    "frameIndexMap": {
+      "down": [
+        0,
+        1,
+        2
+      ],
+      "left": [
+        3,
+        4,
+        5
+      ],
+      "right": [
+        6,
+        7,
+        8
+      ],
+      "up": [
+        9,
+        10,
+        11
+      ]
+    },
+    "anchorAdvice": "按整帧底部对齐：pivotY = 1 - gapToCellBottom/cell（normal 0.96875 / elite 0.96875 / boss 0.96875 / super 0.96875）"
+  },
+  "notes": [
+    "右向行是否为左向镜像因套而异：仅 murloc / frosttroll / frostgiant / abom 4 套逐像素一致，其余为独立生成，不能统一用 flipX",
+    "已核对：zip 内没有 treant 图集，README 说明其已替换为 abom",
+    "本批只有行走帧，不含 待机/攻击/受击/死亡",
+    "sheet 为原始文件直接拷贝，未压缩/未重采样"
+  ],
+  "sets": [
+    {
+      "id": "murloc",
+      "name": "沼泽鱼人",
+      "tier": "normal",
+      "tierCn": "普通",
+      "scale": 1,
+      "file": "mob_murloc_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_murloc_walk_4dir",
+      "cell": 128,
+      "sheetSize": [
+        384,
+        512
+      ],
+      "contentHeightRange": [
+        105,
+        108
+      ],
+      "footYSet": [
+        124
+      ],
+      "gapToCellBottomSet": [
+        4
+      ],
+      "rightIsLeftMirror": true,
+      "mirrorPixelDiff": [
+        0,
+        0,
+        0
+      ],
+      "directionConfidence": "高",
+      "directionNote": "四向清晰，up 为背面",
+      "qualityNotes": "无明显瑕疵；基线距格底 4px，右行=左行镜像",
+      "frames": [
+        {
+          "name": "down_0",
+          "row": 0,
+          "col": 0,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 0,
+          "cocosRect": {
+            "x": 0,
+            "y": 384,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 22,
+            "y0": 17,
+            "x1": 106,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 84,
+            "h": 107
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "down_1",
+          "row": 0,
+          "col": 1,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 1,
+          "cocosRect": {
+            "x": 128,
+            "y": 384,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 22,
+            "y0": 16,
+            "x1": 106,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 84,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "down_2",
+          "row": 0,
+          "col": 2,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 2,
+          "cocosRect": {
+            "x": 256,
+            "y": 384,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 22,
+            "y0": 16,
+            "x1": 106,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 84,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "left_0",
+          "row": 1,
+          "col": 0,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 3,
+          "cocosRect": {
+            "x": 0,
+            "y": 256,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 29,
+            "y0": 19,
+            "x1": 99,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 70,
+            "h": 105
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "left_1",
+          "row": 1,
+          "col": 1,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 4,
+          "cocosRect": {
+            "x": 128,
+            "y": 256,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 21,
+            "y0": 16,
+            "x1": 107,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 86,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "left_2",
+          "row": 1,
+          "col": 2,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 5,
+          "cocosRect": {
+            "x": 256,
+            "y": 256,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 21,
+            "y0": 16,
+            "x1": 107,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 86,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "right_0",
+          "row": 2,
+          "col": 0,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 6,
+          "cocosRect": {
+            "x": 0,
+            "y": 128,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 29,
+            "y0": 19,
+            "x1": 99,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 70,
+            "h": 105
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "right_1",
+          "row": 2,
+          "col": 1,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 7,
+          "cocosRect": {
+            "x": 128,
+            "y": 128,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 21,
+            "y0": 16,
+            "x1": 107,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 86,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "right_2",
+          "row": 2,
+          "col": 2,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 8,
+          "cocosRect": {
+            "x": 256,
+            "y": 128,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 21,
+            "y0": 16,
+            "x1": 107,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 86,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "up_0",
+          "row": 3,
+          "col": 0,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 9,
+          "cocosRect": {
+            "x": 0,
+            "y": 0,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 28,
+            "y0": 16,
+            "x1": 99,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 71,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "up_1",
+          "row": 3,
+          "col": 1,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 10,
+          "cocosRect": {
+            "x": 128,
+            "y": 0,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 25,
+            "y0": 16,
+            "x1": 102,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 77,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "up_2",
+          "row": 3,
+          "col": 2,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 11,
+          "cocosRect": {
+            "x": 256,
+            "y": 0,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 25,
+            "y0": 19,
+            "x1": 102,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 77,
+            "h": 105
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        }
+      ]
+    },
+    {
+      "id": "gargoyle",
+      "name": "石像鬼",
+      "tier": "normal",
+      "tierCn": "普通",
+      "scale": 1,
+      "file": "mob_gargoyle_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_gargoyle_walk_4dir",
+      "cell": 128,
+      "sheetSize": [
+        384,
+        512
+      ],
+      "contentHeightRange": [
+        93,
+        110
+      ],
+      "footYSet": [
+        124
+      ],
+      "gapToCellBottomSet": [
+        4
+      ],
+      "rightIsLeftMirror": false,
+      "mirrorPixelDiff": [
+        0,
+        6198,
+        5075
+      ],
+      "directionConfidence": "中",
+      "directionNote": "左右清晰；up 仍偏正面（红眼可见）",
+      "qualityNotes": "down_1 明显偏矮（93 vs 108-110，折翼姿态），三段步态缩放不一致；up 偏正面",
+      "frames": [
+        {
+          "name": "down_0",
+          "row": 0,
+          "col": 0,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 0,
+          "cocosRect": {
+            "x": 0,
+            "y": 384,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 18,
+            "y0": 14,
+            "x1": 110,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 92,
+            "h": 110
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "down_1",
+          "row": 0,
+          "col": 1,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 1,
+          "cocosRect": {
+            "x": 128,
+            "y": 384,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 18,
+            "y0": 31,
+            "x1": 110,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 92,
+            "h": 93
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": true
+        },
+        {
+          "name": "down_2",
+          "row": 0,
+          "col": 2,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 2,
+          "cocosRect": {
+            "x": 256,
+            "y": 384,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 18,
+            "y0": 16,
+            "x1": 110,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 92,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "left_0",
+          "row": 1,
+          "col": 0,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 3,
+          "cocosRect": {
+            "x": 0,
+            "y": 256,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 30,
+            "y0": 28,
+            "x1": 98,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 68,
+            "h": 96
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "left_1",
+          "row": 1,
+          "col": 1,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 4,
+          "cocosRect": {
+            "x": 128,
+            "y": 256,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 28,
+            "y0": 16,
+            "x1": 99,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 71,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "left_2",
+          "row": 1,
+          "col": 2,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 5,
+          "cocosRect": {
+            "x": 256,
+            "y": 256,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 31,
+            "y0": 16,
+            "x1": 96,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 65,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "right_0",
+          "row": 2,
+          "col": 0,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 6,
+          "cocosRect": {
+            "x": 0,
+            "y": 128,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 30,
+            "y0": 28,
+            "x1": 98,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 68,
+            "h": 96
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "right_1",
+          "row": 2,
+          "col": 1,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 7,
+          "cocosRect": {
+            "x": 128,
+            "y": 128,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 28,
+            "y0": 16,
+            "x1": 99,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 71,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "right_2",
+          "row": 2,
+          "col": 2,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 8,
+          "cocosRect": {
+            "x": 256,
+            "y": 128,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 31,
+            "y0": 16,
+            "x1": 96,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 65,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "up_0",
+          "row": 3,
+          "col": 0,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 9,
+          "cocosRect": {
+            "x": 0,
+            "y": 0,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 21,
+            "y0": 16,
+            "x1": 106,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 85,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "up_1",
+          "row": 3,
+          "col": 1,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 10,
+          "cocosRect": {
+            "x": 128,
+            "y": 0,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 23,
+            "y0": 16,
+            "x1": 104,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 81,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "up_2",
+          "row": 3,
+          "col": 2,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 11,
+          "cocosRect": {
+            "x": 256,
+            "y": 0,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 22,
+            "y0": 17,
+            "x1": 105,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 83,
+            "h": 107
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        }
+      ]
+    },
+    {
+      "id": "orcgrunt",
+      "name": "兽人步兵",
+      "tier": "normal",
+      "tierCn": "普通",
+      "scale": 1,
+      "file": "mob_orcgrunt_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_orcgrunt_walk_4dir",
+      "cell": 128,
+      "sheetSize": [
+        384,
+        512
+      ],
+      "contentHeightRange": [
+        103,
+        111
+      ],
+      "footYSet": [
+        124
+      ],
+      "gapToCellBottomSet": [
+        4
+      ],
+      "rightIsLeftMirror": false,
+      "mirrorPixelDiff": [
+        5628,
+        0,
+        0
+      ],
+      "directionConfidence": "高",
+      "directionNote": "四向清晰，up 为背面",
+      "qualityNotes": "无裁切；右行基本等于左行镜像（第0列差 5.6k 像素，非逐像素一致）",
+      "frames": [
+        {
+          "name": "down_0",
+          "row": 0,
+          "col": 0,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 0,
+          "cocosRect": {
+            "x": 0,
+            "y": 384,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 19,
+            "y0": 18,
+            "x1": 109,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 90,
+            "h": 106
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "down_1",
+          "row": 0,
+          "col": 1,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 1,
+          "cocosRect": {
+            "x": 128,
+            "y": 384,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 19,
+            "y0": 16,
+            "x1": 109,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 90,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "down_2",
+          "row": 0,
+          "col": 2,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 2,
+          "cocosRect": {
+            "x": 256,
+            "y": 384,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 19,
+            "y0": 16,
+            "x1": 109,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 90,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "left_0",
+          "row": 1,
+          "col": 0,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 3,
+          "cocosRect": {
+            "x": 0,
+            "y": 256,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 22,
+            "y0": 16,
+            "x1": 105,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 83,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "left_1",
+          "row": 1,
+          "col": 1,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 4,
+          "cocosRect": {
+            "x": 128,
+            "y": 256,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 24,
+            "y0": 17,
+            "x1": 104,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 80,
+            "h": 107
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "left_2",
+          "row": 1,
+          "col": 2,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 5,
+          "cocosRect": {
+            "x": 256,
+            "y": 256,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 24,
+            "y0": 13,
+            "x1": 104,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 80,
+            "h": 111
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "right_0",
+          "row": 2,
+          "col": 0,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 6,
+          "cocosRect": {
+            "x": 0,
+            "y": 128,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 22,
+            "y0": 16,
+            "x1": 105,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 83,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "right_1",
+          "row": 2,
+          "col": 1,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 7,
+          "cocosRect": {
+            "x": 128,
+            "y": 128,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 24,
+            "y0": 17,
+            "x1": 104,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 80,
+            "h": 107
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "right_2",
+          "row": 2,
+          "col": 2,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 8,
+          "cocosRect": {
+            "x": 256,
+            "y": 128,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 24,
+            "y0": 13,
+            "x1": 104,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 80,
+            "h": 111
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "up_0",
+          "row": 3,
+          "col": 0,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 9,
+          "cocosRect": {
+            "x": 0,
+            "y": 0,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 19,
+            "y0": 16,
+            "x1": 108,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 89,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "up_1",
+          "row": 3,
+          "col": 1,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 10,
+          "cocosRect": {
+            "x": 128,
+            "y": 0,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 19,
+            "y0": 16,
+            "x1": 108,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 89,
+            "h": 108
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        },
+        {
+          "name": "up_2",
+          "row": 3,
+          "col": 2,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 11,
+          "cocosRect": {
+            "x": 256,
+            "y": 0,
+            "w": 128,
+            "h": 128
+          },
+          "contentBBox": {
+            "x0": 18,
+            "y0": 21,
+            "x1": 109,
+            "y1": 124
+          },
+          "contentSize": {
+            "w": 91,
+            "h": 103
+          },
+          "footY": 124,
+          "gapToCellBottom": 4,
+          "warn": false
+        }
+      ]
+    },
+    {
+      "id": "orcwarlord",
+      "name": "兽人督军",
+      "tier": "elite",
+      "tierCn": "精英",
+      "scale": 3,
+      "file": "mob_orcwarlord_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_orcwarlord_walk_4dir",
+      "cell": 288,
+      "sheetSize": [
+        864,
+        1152
+      ],
+      "contentHeightRange": [
+        231,
+        249
+      ],
+      "footYSet": [
+        274,
+        279
+      ],
+      "gapToCellBottomSet": [
+        9,
+        14
+      ],
+      "rightIsLeftMirror": false,
+      "mirrorPixelDiff": [
+        14920,
+        16687,
+        39592
+      ],
+      "directionConfidence": "中",
+      "directionNote": "左右为侧身但武器/披风切到格边；up 仍是正面",
+      "qualityNotes": "左右行横向铺满 0-288，武器/披风贴格边有裁切风险；left_2 脚底比同行低 5px（274 vs 279）",
+      "frames": [
+        {
+          "name": "down_0",
+          "row": 0,
+          "col": 0,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 0,
+          "cocosRect": {
+            "x": 0,
+            "y": 864,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 13,
+            "y0": 36,
+            "x1": 274,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 261,
+            "h": 243
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "down_1",
+          "row": 0,
+          "col": 1,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 1,
+          "cocosRect": {
+            "x": 288,
+            "y": 864,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 13,
+            "y0": 30,
+            "x1": 274,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 261,
+            "h": 249
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "down_2",
+          "row": 0,
+          "col": 2,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 2,
+          "cocosRect": {
+            "x": 576,
+            "y": 864,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 13,
+            "y0": 38,
+            "x1": 274,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 261,
+            "h": 241
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "left_0",
+          "row": 1,
+          "col": 0,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 3,
+          "cocosRect": {
+            "x": 0,
+            "y": 576,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 30,
+            "x1": 288,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 288,
+            "h": 249
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": true
+        },
+        {
+          "name": "left_1",
+          "row": 1,
+          "col": 1,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 4,
+          "cocosRect": {
+            "x": 288,
+            "y": 576,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 35,
+            "x1": 288,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 288,
+            "h": 244
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": true
+        },
+        {
+          "name": "left_2",
+          "row": 1,
+          "col": 2,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 5,
+          "cocosRect": {
+            "x": 576,
+            "y": 576,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 41,
+            "x1": 288,
+            "y1": 274
+          },
+          "contentSize": {
+            "w": 288,
+            "h": 233
+          },
+          "footY": 274,
+          "gapToCellBottom": 14,
+          "warn": true
+        },
+        {
+          "name": "right_0",
+          "row": 2,
+          "col": 0,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 6,
+          "cocosRect": {
+            "x": 0,
+            "y": 288,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 48,
+            "x1": 288,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 288,
+            "h": 231
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": true
+        },
+        {
+          "name": "right_1",
+          "row": 2,
+          "col": 1,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 7,
+          "cocosRect": {
+            "x": 288,
+            "y": 288,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 35,
+            "x1": 288,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 288,
+            "h": 244
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": true
+        },
+        {
+          "name": "right_2",
+          "row": 2,
+          "col": 2,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 8,
+          "cocosRect": {
+            "x": 576,
+            "y": 288,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 30,
+            "x1": 288,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 288,
+            "h": 249
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": true
+        },
+        {
+          "name": "up_0",
+          "row": 3,
+          "col": 0,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 9,
+          "cocosRect": {
+            "x": 0,
+            "y": 0,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 39,
+            "y0": 37,
+            "x1": 249,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 210,
+            "h": 242
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "up_1",
+          "row": 3,
+          "col": 1,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 10,
+          "cocosRect": {
+            "x": 288,
+            "y": 0,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 43,
+            "y0": 34,
+            "x1": 245,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 202,
+            "h": 245
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "up_2",
+          "row": 3,
+          "col": 2,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 11,
+          "cocosRect": {
+            "x": 576,
+            "y": 0,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 39,
+            "y0": 43,
+            "x1": 248,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 209,
+            "h": 236
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        }
+      ]
+    },
+    {
+      "id": "dk",
+      "name": "亡灵骑士",
+      "tier": "elite",
+      "tierCn": "精英",
+      "scale": 3,
+      "file": "mob_dk_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_dk_walk_4dir",
+      "cell": 288,
+      "sheetSize": [
+        864,
+        1152
+      ],
+      "contentHeightRange": [
+        234,
+        250
+      ],
+      "footYSet": [
+        279
+      ],
+      "gapToCellBottomSet": [
+        9
+      ],
+      "rightIsLeftMirror": false,
+      "mirrorPixelDiff": [
+        7564,
+        7396,
+        37954
+      ],
+      "directionConfidence": "中",
+      "directionNote": "左右侧身明确但贴格边；up 为背面",
+      "qualityNotes": "左右行横向 0-288 贴边（巨剑/披风裁切风险）；up 行左下偶有分离小碎块",
+      "frames": [
+        {
+          "name": "down_0",
+          "row": 0,
+          "col": 0,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 0,
+          "cocosRect": {
+            "x": 0,
+            "y": 864,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 21,
+            "y0": 38,
+            "x1": 267,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 246,
+            "h": 241
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "down_1",
+          "row": 0,
+          "col": 1,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 1,
+          "cocosRect": {
+            "x": 288,
+            "y": 864,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 52,
+            "y0": 36,
+            "x1": 236,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 184,
+            "h": 243
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "down_2",
+          "row": 0,
+          "col": 2,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 2,
+          "cocosRect": {
+            "x": 576,
+            "y": 864,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 18,
+            "y0": 29,
+            "x1": 270,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 252,
+            "h": 250
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "left_0",
+          "row": 1,
+          "col": 0,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 3,
+          "cocosRect": {
+            "x": 0,
+            "y": 576,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 34,
+            "x1": 288,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 288,
+            "h": 245
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": true
+        },
+        {
+          "name": "left_1",
+          "row": 1,
+          "col": 1,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 4,
+          "cocosRect": {
+            "x": 288,
+            "y": 576,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 36,
+            "x1": 288,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 288,
+            "h": 243
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": true
+        },
+        {
+          "name": "left_2",
+          "row": 1,
+          "col": 2,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 5,
+          "cocosRect": {
+            "x": 576,
+            "y": 576,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 40,
+            "x1": 288,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 288,
+            "h": 239
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": true
+        },
+        {
+          "name": "right_0",
+          "row": 2,
+          "col": 0,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 6,
+          "cocosRect": {
+            "x": 0,
+            "y": 288,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 69,
+            "y0": 34,
+            "x1": 288,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 219,
+            "h": 245
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": true
+        },
+        {
+          "name": "right_1",
+          "row": 2,
+          "col": 1,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 7,
+          "cocosRect": {
+            "x": 288,
+            "y": 288,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 36,
+            "x1": 288,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 288,
+            "h": 243
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": true
+        },
+        {
+          "name": "right_2",
+          "row": 2,
+          "col": 2,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 8,
+          "cocosRect": {
+            "x": 576,
+            "y": 288,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 40,
+            "x1": 288,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 288,
+            "h": 239
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": true
+        },
+        {
+          "name": "up_0",
+          "row": 3,
+          "col": 0,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 9,
+          "cocosRect": {
+            "x": 0,
+            "y": 0,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 38,
+            "y0": 37,
+            "x1": 249,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 211,
+            "h": 242
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "up_1",
+          "row": 3,
+          "col": 1,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 10,
+          "cocosRect": {
+            "x": 288,
+            "y": 0,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 39,
+            "y0": 30,
+            "x1": 248,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 209,
+            "h": 249
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "up_2",
+          "row": 3,
+          "col": 2,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 11,
+          "cocosRect": {
+            "x": 576,
+            "y": 0,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 33,
+            "y0": 45,
+            "x1": 255,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 222,
+            "h": 234
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        }
+      ]
+    },
+    {
+      "id": "molten",
+      "name": "熔岩元素",
+      "tier": "elite",
+      "tierCn": "精英",
+      "scale": 3,
+      "file": "mob_molten_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_molten_walk_4dir",
+      "cell": 288,
+      "sheetSize": [
+        864,
+        1152
+      ],
+      "contentHeightRange": [
+        239,
+        247
+      ],
+      "footYSet": [
+        279
+      ],
+      "gapToCellBottomSet": [
+        9
+      ],
+      "rightIsLeftMirror": false,
+      "mirrorPixelDiff": [
+        28676,
+        30968,
+        28065
+      ],
+      "directionConfidence": "中",
+      "directionNote": "左右为 3/4 侧身；up 仍正面",
+      "qualityNotes": "火焰外溢算进包围盒，单帧偏宽属预期；无裁切",
+      "frames": [
+        {
+          "name": "down_0",
+          "row": 0,
+          "col": 0,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 0,
+          "cocosRect": {
+            "x": 0,
+            "y": 864,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 23,
+            "y0": 32,
+            "x1": 265,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 242,
+            "h": 247
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "down_1",
+          "row": 0,
+          "col": 1,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 1,
+          "cocosRect": {
+            "x": 288,
+            "y": 864,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 23,
+            "y0": 36,
+            "x1": 265,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 242,
+            "h": 243
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "down_2",
+          "row": 0,
+          "col": 2,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 2,
+          "cocosRect": {
+            "x": 576,
+            "y": 864,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 23,
+            "y0": 39,
+            "x1": 264,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 241,
+            "h": 240
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "left_0",
+          "row": 1,
+          "col": 0,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 3,
+          "cocosRect": {
+            "x": 0,
+            "y": 576,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 21,
+            "y0": 36,
+            "x1": 266,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 245,
+            "h": 243
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "left_1",
+          "row": 1,
+          "col": 1,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 4,
+          "cocosRect": {
+            "x": 288,
+            "y": 576,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 21,
+            "y0": 40,
+            "x1": 266,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 245,
+            "h": 239
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "left_2",
+          "row": 1,
+          "col": 2,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 5,
+          "cocosRect": {
+            "x": 576,
+            "y": 576,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 21,
+            "y0": 35,
+            "x1": 266,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 245,
+            "h": 244
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "right_0",
+          "row": 2,
+          "col": 0,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 6,
+          "cocosRect": {
+            "x": 0,
+            "y": 288,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 21,
+            "y0": 36,
+            "x1": 266,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 245,
+            "h": 243
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "right_1",
+          "row": 2,
+          "col": 1,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 7,
+          "cocosRect": {
+            "x": 288,
+            "y": 288,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 21,
+            "y0": 40,
+            "x1": 266,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 245,
+            "h": 239
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "right_2",
+          "row": 2,
+          "col": 2,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 8,
+          "cocosRect": {
+            "x": 576,
+            "y": 288,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 21,
+            "y0": 35,
+            "x1": 266,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 245,
+            "h": 244
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "up_0",
+          "row": 3,
+          "col": 0,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 9,
+          "cocosRect": {
+            "x": 0,
+            "y": 0,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 44,
+            "y0": 39,
+            "x1": 243,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 199,
+            "h": 240
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "up_1",
+          "row": 3,
+          "col": 1,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 10,
+          "cocosRect": {
+            "x": 288,
+            "y": 0,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 37,
+            "y0": 37,
+            "x1": 250,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 213,
+            "h": 242
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "up_2",
+          "row": 3,
+          "col": 2,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 11,
+          "cocosRect": {
+            "x": 576,
+            "y": 0,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 23,
+            "y0": 36,
+            "x1": 264,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 241,
+            "h": 243
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        }
+      ]
+    },
+    {
+      "id": "direwolf",
+      "name": "血牙狼王",
+      "tier": "elite",
+      "tierCn": "精英",
+      "scale": 3,
+      "file": "mob_direwolf_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_direwolf_walk_4dir",
+      "cell": 288,
+      "sheetSize": [
+        864,
+        1152
+      ],
+      "contentHeightRange": [
+        233,
+        250
+      ],
+      "footYSet": [
+        279
+      ],
+      "gapToCellBottomSet": [
+        9
+      ],
+      "rightIsLeftMirror": false,
+      "mirrorPixelDiff": [
+        26769,
+        0,
+        21723
+      ],
+      "directionConfidence": "高",
+      "directionNote": "四足侧身明确，up 为后侧视",
+      "qualityNotes": "四足步态，无裁切；右行非左行镜像",
+      "frames": [
+        {
+          "name": "down_0",
+          "row": 0,
+          "col": 0,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 0,
+          "cocosRect": {
+            "x": 0,
+            "y": 864,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 16,
+            "y0": 36,
+            "x1": 271,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 255,
+            "h": 243
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "down_1",
+          "row": 0,
+          "col": 1,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 1,
+          "cocosRect": {
+            "x": 288,
+            "y": 864,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 14,
+            "y0": 32,
+            "x1": 273,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 259,
+            "h": 247
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "down_2",
+          "row": 0,
+          "col": 2,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 2,
+          "cocosRect": {
+            "x": 576,
+            "y": 864,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 16,
+            "y0": 39,
+            "x1": 271,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 255,
+            "h": 240
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "left_0",
+          "row": 1,
+          "col": 0,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 3,
+          "cocosRect": {
+            "x": 0,
+            "y": 576,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 19,
+            "y0": 29,
+            "x1": 268,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 249,
+            "h": 250
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "left_1",
+          "row": 1,
+          "col": 1,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 4,
+          "cocosRect": {
+            "x": 288,
+            "y": 576,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 19,
+            "y0": 36,
+            "x1": 269,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 250,
+            "h": 243
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "left_2",
+          "row": 1,
+          "col": 2,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 5,
+          "cocosRect": {
+            "x": 576,
+            "y": 576,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 17,
+            "y0": 46,
+            "x1": 270,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 253,
+            "h": 233
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "right_0",
+          "row": 2,
+          "col": 0,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 6,
+          "cocosRect": {
+            "x": 0,
+            "y": 288,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 19,
+            "y0": 29,
+            "x1": 268,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 249,
+            "h": 250
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "right_1",
+          "row": 2,
+          "col": 1,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 7,
+          "cocosRect": {
+            "x": 288,
+            "y": 288,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 19,
+            "y0": 36,
+            "x1": 269,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 250,
+            "h": 243
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "right_2",
+          "row": 2,
+          "col": 2,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 8,
+          "cocosRect": {
+            "x": 576,
+            "y": 288,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 17,
+            "y0": 46,
+            "x1": 270,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 253,
+            "h": 233
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "up_0",
+          "row": 3,
+          "col": 0,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 9,
+          "cocosRect": {
+            "x": 0,
+            "y": 0,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 30,
+            "y0": 34,
+            "x1": 257,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 227,
+            "h": 245
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "up_1",
+          "row": 3,
+          "col": 1,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 10,
+          "cocosRect": {
+            "x": 288,
+            "y": 0,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 42,
+            "y0": 39,
+            "x1": 245,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 203,
+            "h": 240
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "up_2",
+          "row": 3,
+          "col": 2,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 11,
+          "cocosRect": {
+            "x": 576,
+            "y": 0,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 32,
+            "y0": 36,
+            "x1": 256,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 224,
+            "h": 243
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        }
+      ]
+    },
+    {
+      "id": "frosttroll",
+      "name": "冰霜巨魔",
+      "tier": "elite",
+      "tierCn": "精英",
+      "scale": 3,
+      "file": "mob_frosttroll_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_frosttroll_walk_4dir",
+      "cell": 288,
+      "sheetSize": [
+        864,
+        1152
+      ],
+      "contentHeightRange": [
+        234,
+        256
+      ],
+      "footYSet": [
+        279
+      ],
+      "gapToCellBottomSet": [
+        9
+      ],
+      "rightIsLeftMirror": true,
+      "mirrorPixelDiff": [
+        0,
+        0,
+        0
+      ],
+      "directionConfidence": "高",
+      "directionNote": "四向清晰，up 为背面；右=左镜像",
+      "qualityNotes": "无裁切；基线一致；右行=左行镜像",
+      "frames": [
+        {
+          "name": "down_0",
+          "row": 0,
+          "col": 0,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 0,
+          "cocosRect": {
+            "x": 0,
+            "y": 864,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 20,
+            "y0": 36,
+            "x1": 268,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 248,
+            "h": 243
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "down_1",
+          "row": 0,
+          "col": 1,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 1,
+          "cocosRect": {
+            "x": 288,
+            "y": 864,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 20,
+            "y0": 36,
+            "x1": 268,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 248,
+            "h": 243
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "down_2",
+          "row": 0,
+          "col": 2,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 2,
+          "cocosRect": {
+            "x": 576,
+            "y": 864,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 20,
+            "y0": 44,
+            "x1": 268,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 248,
+            "h": 235
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "left_0",
+          "row": 1,
+          "col": 0,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 3,
+          "cocosRect": {
+            "x": 0,
+            "y": 576,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 26,
+            "y0": 41,
+            "x1": 262,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 236,
+            "h": 238
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "left_1",
+          "row": 1,
+          "col": 1,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 4,
+          "cocosRect": {
+            "x": 288,
+            "y": 576,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 39,
+            "y0": 35,
+            "x1": 249,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 210,
+            "h": 244
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "left_2",
+          "row": 1,
+          "col": 2,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 5,
+          "cocosRect": {
+            "x": 576,
+            "y": 576,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 26,
+            "y0": 36,
+            "x1": 262,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 236,
+            "h": 243
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "right_0",
+          "row": 2,
+          "col": 0,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 6,
+          "cocosRect": {
+            "x": 0,
+            "y": 288,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 26,
+            "y0": 41,
+            "x1": 262,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 236,
+            "h": 238
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "right_1",
+          "row": 2,
+          "col": 1,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 7,
+          "cocosRect": {
+            "x": 288,
+            "y": 288,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 39,
+            "y0": 35,
+            "x1": 249,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 210,
+            "h": 244
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "right_2",
+          "row": 2,
+          "col": 2,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 8,
+          "cocosRect": {
+            "x": 576,
+            "y": 288,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 26,
+            "y0": 36,
+            "x1": 262,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 236,
+            "h": 243
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "up_0",
+          "row": 3,
+          "col": 0,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 9,
+          "cocosRect": {
+            "x": 0,
+            "y": 0,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 32,
+            "y0": 45,
+            "x1": 255,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 223,
+            "h": 234
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "up_1",
+          "row": 3,
+          "col": 1,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 10,
+          "cocosRect": {
+            "x": 288,
+            "y": 0,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 32,
+            "y0": 23,
+            "x1": 255,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 223,
+            "h": 256
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        },
+        {
+          "name": "up_2",
+          "row": 3,
+          "col": 2,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 11,
+          "cocosRect": {
+            "x": 576,
+            "y": 0,
+            "w": 288,
+            "h": 288
+          },
+          "contentBBox": {
+            "x0": 28,
+            "y0": 36,
+            "x1": 260,
+            "y1": 279
+          },
+          "contentSize": {
+            "w": 232,
+            "h": 243
+          },
+          "footY": 279,
+          "gapToCellBottom": 9,
+          "warn": false
+        }
+      ]
+    },
+    {
+      "id": "pitlord",
+      "name": "深渊领主",
+      "tier": "boss",
+      "tierCn": "BOSS",
+      "scale": 5,
+      "file": "mob_pitlord_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_pitlord_walk_4dir",
+      "cell": 480,
+      "sheetSize": [
+        1440,
+        1920
+      ],
+      "contentHeightRange": [
+        374,
+        414
+      ],
+      "footYSet": [
+        465
+      ],
+      "gapToCellBottomSet": [
+        15
+      ],
+      "rightIsLeftMirror": false,
+      "mirrorPixelDiff": [
+        18051,
+        53433,
+        92385
+      ],
+      "directionConfidence": "低",
+      "directionNote": "左右横向铺满被裁切；up 仍是正面",
+      "qualityNotes": "左右行横向 0-480 铺满，弯刀/翅膀被格边裁切；up 仍是正面",
+      "frames": [
+        {
+          "name": "down_0",
+          "row": 0,
+          "col": 0,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 0,
+          "cocosRect": {
+            "x": 0,
+            "y": 1440,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 77,
+            "y0": 60,
+            "x1": 402,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 325,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "down_1",
+          "row": 0,
+          "col": 1,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 1,
+          "cocosRect": {
+            "x": 480,
+            "y": 1440,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 77,
+            "y0": 58,
+            "x1": 402,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 325,
+            "h": 407
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "down_2",
+          "row": 0,
+          "col": 2,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 2,
+          "cocosRect": {
+            "x": 960,
+            "y": 1440,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 72,
+            "y0": 91,
+            "x1": 407,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 335,
+            "h": 374
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "left_0",
+          "row": 1,
+          "col": 0,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 3,
+          "cocosRect": {
+            "x": 0,
+            "y": 960,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 64,
+            "x1": 480,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 480,
+            "h": 401
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": true
+        },
+        {
+          "name": "left_1",
+          "row": 1,
+          "col": 1,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 4,
+          "cocosRect": {
+            "x": 480,
+            "y": 960,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 51,
+            "x1": 480,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 480,
+            "h": 414
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": true
+        },
+        {
+          "name": "left_2",
+          "row": 1,
+          "col": 2,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 5,
+          "cocosRect": {
+            "x": 960,
+            "y": 960,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 51,
+            "x1": 480,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 480,
+            "h": 414
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": true
+        },
+        {
+          "name": "right_0",
+          "row": 2,
+          "col": 0,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 6,
+          "cocosRect": {
+            "x": 0,
+            "y": 480,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 64,
+            "x1": 480,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 480,
+            "h": 401
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": true
+        },
+        {
+          "name": "right_1",
+          "row": 2,
+          "col": 1,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 7,
+          "cocosRect": {
+            "x": 480,
+            "y": 480,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 60,
+            "x1": 480,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 480,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": true
+        },
+        {
+          "name": "right_2",
+          "row": 2,
+          "col": 2,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 8,
+          "cocosRect": {
+            "x": 960,
+            "y": 480,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 51,
+            "x1": 480,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 480,
+            "h": 414
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": true
+        },
+        {
+          "name": "up_0",
+          "row": 3,
+          "col": 0,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 9,
+          "cocosRect": {
+            "x": 0,
+            "y": 0,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 66,
+            "y0": 60,
+            "x1": 413,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 347,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "up_1",
+          "row": 3,
+          "col": 1,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 10,
+          "cocosRect": {
+            "x": 480,
+            "y": 0,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 58,
+            "y0": 59,
+            "x1": 422,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 364,
+            "h": 406
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "up_2",
+          "row": 3,
+          "col": 2,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 11,
+          "cocosRect": {
+            "x": 960,
+            "y": 0,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 64,
+            "y0": 75,
+            "x1": 416,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 352,
+            "h": 390
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        }
+      ]
+    },
+    {
+      "id": "dreadlord",
+      "name": "恐惧魔王",
+      "tier": "boss",
+      "tierCn": "BOSS",
+      "scale": 5,
+      "file": "mob_dreadlord_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_dreadlord_walk_4dir",
+      "cell": 480,
+      "sheetSize": [
+        1440,
+        1920
+      ],
+      "contentHeightRange": [
+        395,
+        414
+      ],
+      "footYSet": [
+        464,
+        465
+      ],
+      "gapToCellBottomSet": [
+        15,
+        16
+      ],
+      "rightIsLeftMirror": false,
+      "mirrorPixelDiff": [
+        38422,
+        109719,
+        98374
+      ],
+      "directionConfidence": "中",
+      "directionNote": "左右侧身但贴边；up 可当背面",
+      "qualityNotes": "左右行横向 0-480 贴边；基线 1px 差（464/465）",
+      "frames": [
+        {
+          "name": "down_0",
+          "row": 0,
+          "col": 0,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 0,
+          "cocosRect": {
+            "x": 0,
+            "y": 1440,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 43,
+            "y0": 61,
+            "x1": 436,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 393,
+            "h": 404
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "down_1",
+          "row": 0,
+          "col": 1,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 1,
+          "cocosRect": {
+            "x": 480,
+            "y": 1440,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 43,
+            "y0": 60,
+            "x1": 436,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 393,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "down_2",
+          "row": 0,
+          "col": 2,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 2,
+          "cocosRect": {
+            "x": 960,
+            "y": 1440,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 43,
+            "y0": 60,
+            "x1": 436,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 393,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "left_0",
+          "row": 1,
+          "col": 0,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 3,
+          "cocosRect": {
+            "x": 0,
+            "y": 960,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 52,
+            "x1": 480,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 480,
+            "h": 413
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": true
+        },
+        {
+          "name": "left_1",
+          "row": 1,
+          "col": 1,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 4,
+          "cocosRect": {
+            "x": 480,
+            "y": 960,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 52,
+            "x1": 480,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 480,
+            "h": 413
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": true
+        },
+        {
+          "name": "left_2",
+          "row": 1,
+          "col": 2,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 5,
+          "cocosRect": {
+            "x": 960,
+            "y": 960,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 60,
+            "x1": 480,
+            "y1": 464
+          },
+          "contentSize": {
+            "w": 480,
+            "h": 404
+          },
+          "footY": 464,
+          "gapToCellBottom": 16,
+          "warn": true
+        },
+        {
+          "name": "right_0",
+          "row": 2,
+          "col": 0,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 6,
+          "cocosRect": {
+            "x": 0,
+            "y": 480,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 63,
+            "x1": 480,
+            "y1": 464
+          },
+          "contentSize": {
+            "w": 480,
+            "h": 401
+          },
+          "footY": 464,
+          "gapToCellBottom": 16,
+          "warn": true
+        },
+        {
+          "name": "right_1",
+          "row": 2,
+          "col": 1,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 7,
+          "cocosRect": {
+            "x": 480,
+            "y": 480,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 52,
+            "x1": 480,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 480,
+            "h": 413
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": true
+        },
+        {
+          "name": "right_2",
+          "row": 2,
+          "col": 2,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 8,
+          "cocosRect": {
+            "x": 960,
+            "y": 480,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 52,
+            "x1": 480,
+            "y1": 464
+          },
+          "contentSize": {
+            "w": 480,
+            "h": 412
+          },
+          "footY": 464,
+          "gapToCellBottom": 16,
+          "warn": true
+        },
+        {
+          "name": "up_0",
+          "row": 3,
+          "col": 0,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 9,
+          "cocosRect": {
+            "x": 0,
+            "y": 0,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 64,
+            "y0": 51,
+            "x1": 416,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 352,
+            "h": 414
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "up_1",
+          "row": 3,
+          "col": 1,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 10,
+          "cocosRect": {
+            "x": 480,
+            "y": 0,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 71,
+            "y0": 60,
+            "x1": 409,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 338,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "up_2",
+          "row": 3,
+          "col": 2,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 11,
+          "cocosRect": {
+            "x": 960,
+            "y": 0,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 64,
+            "y0": 70,
+            "x1": 416,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 352,
+            "h": 395
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        }
+      ]
+    },
+    {
+      "id": "frostgiant",
+      "name": "冰霜巨人",
+      "tier": "boss",
+      "tierCn": "BOSS",
+      "scale": 5,
+      "file": "mob_frostgiant_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_frostgiant_walk_4dir",
+      "cell": 480,
+      "sheetSize": [
+        1440,
+        1920
+      ],
+      "contentHeightRange": [
+        379,
+        412
+      ],
+      "footYSet": [
+        465
+      ],
+      "gapToCellBottomSet": [
+        15
+      ],
+      "rightIsLeftMirror": true,
+      "mirrorPixelDiff": [
+        0,
+        0,
+        0
+      ],
+      "directionConfidence": "中",
+      "directionNote": "左右侧身但偏正面；up 仍是正面",
+      "qualityNotes": "无裁切；up 仍是正面（可见脸）",
+      "frames": [
+        {
+          "name": "down_0",
+          "row": 0,
+          "col": 0,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 0,
+          "cocosRect": {
+            "x": 0,
+            "y": 1440,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 90,
+            "y0": 60,
+            "x1": 390,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 300,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "down_1",
+          "row": 0,
+          "col": 1,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 1,
+          "cocosRect": {
+            "x": 480,
+            "y": 1440,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 99,
+            "y0": 60,
+            "x1": 380,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 281,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "down_2",
+          "row": 0,
+          "col": 2,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 2,
+          "cocosRect": {
+            "x": 960,
+            "y": 1440,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 92,
+            "y0": 71,
+            "x1": 388,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 296,
+            "h": 394
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "left_0",
+          "row": 1,
+          "col": 0,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 3,
+          "cocosRect": {
+            "x": 0,
+            "y": 960,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 41,
+            "y0": 66,
+            "x1": 439,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 398,
+            "h": 399
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "left_1",
+          "row": 1,
+          "col": 1,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 4,
+          "cocosRect": {
+            "x": 480,
+            "y": 960,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 36,
+            "y0": 58,
+            "x1": 444,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 408,
+            "h": 407
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "left_2",
+          "row": 1,
+          "col": 2,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 5,
+          "cocosRect": {
+            "x": 960,
+            "y": 960,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 40,
+            "y0": 60,
+            "x1": 440,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 400,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "right_0",
+          "row": 2,
+          "col": 0,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 6,
+          "cocosRect": {
+            "x": 0,
+            "y": 480,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 41,
+            "y0": 66,
+            "x1": 439,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 398,
+            "h": 399
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "right_1",
+          "row": 2,
+          "col": 1,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 7,
+          "cocosRect": {
+            "x": 480,
+            "y": 480,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 36,
+            "y0": 58,
+            "x1": 444,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 408,
+            "h": 407
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "right_2",
+          "row": 2,
+          "col": 2,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 8,
+          "cocosRect": {
+            "x": 960,
+            "y": 480,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 40,
+            "y0": 60,
+            "x1": 440,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 400,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "up_0",
+          "row": 3,
+          "col": 0,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 9,
+          "cocosRect": {
+            "x": 0,
+            "y": 0,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 47,
+            "y0": 53,
+            "x1": 433,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 386,
+            "h": 412
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "up_1",
+          "row": 3,
+          "col": 1,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 10,
+          "cocosRect": {
+            "x": 480,
+            "y": 0,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 52,
+            "y0": 60,
+            "x1": 428,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 376,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "up_2",
+          "row": 3,
+          "col": 2,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 11,
+          "cocosRect": {
+            "x": 960,
+            "y": 0,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 45,
+            "y0": 86,
+            "x1": 435,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 390,
+            "h": 379
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        }
+      ]
+    },
+    {
+      "id": "abom",
+      "name": "缝合憎恶",
+      "tier": "boss",
+      "tierCn": "BOSS",
+      "scale": 5,
+      "file": "mob_abom_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_abom_walk_4dir",
+      "cell": 480,
+      "sheetSize": [
+        1440,
+        1920
+      ],
+      "contentHeightRange": [
+        399,
+        409
+      ],
+      "footYSet": [
+        465
+      ],
+      "gapToCellBottomSet": [
+        15
+      ],
+      "rightIsLeftMirror": true,
+      "mirrorPixelDiff": [
+        0,
+        0,
+        0
+      ],
+      "directionConfidence": "高",
+      "directionNote": "左右侧身明确；up 偏正面可接受；右=左镜像",
+      "qualityNotes": "无裁切；右行=左行镜像；up 偏正面",
+      "frames": [
+        {
+          "name": "down_0",
+          "row": 0,
+          "col": 0,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 0,
+          "cocosRect": {
+            "x": 0,
+            "y": 1440,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 75,
+            "y0": 60,
+            "x1": 404,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 329,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "down_1",
+          "row": 0,
+          "col": 1,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 1,
+          "cocosRect": {
+            "x": 480,
+            "y": 1440,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 58,
+            "y0": 59,
+            "x1": 422,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 364,
+            "h": 406
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "down_2",
+          "row": 0,
+          "col": 2,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 2,
+          "cocosRect": {
+            "x": 960,
+            "y": 1440,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 82,
+            "y0": 65,
+            "x1": 397,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 315,
+            "h": 400
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "left_0",
+          "row": 1,
+          "col": 0,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 3,
+          "cocosRect": {
+            "x": 0,
+            "y": 960,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 38,
+            "y0": 57,
+            "x1": 442,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 404,
+            "h": 408
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "left_1",
+          "row": 1,
+          "col": 1,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 4,
+          "cocosRect": {
+            "x": 480,
+            "y": 960,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 38,
+            "y0": 60,
+            "x1": 442,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 404,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "left_2",
+          "row": 1,
+          "col": 2,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 5,
+          "cocosRect": {
+            "x": 960,
+            "y": 960,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 38,
+            "y0": 65,
+            "x1": 442,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 404,
+            "h": 400
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "right_0",
+          "row": 2,
+          "col": 0,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 6,
+          "cocosRect": {
+            "x": 0,
+            "y": 480,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 38,
+            "y0": 57,
+            "x1": 442,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 404,
+            "h": 408
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "right_1",
+          "row": 2,
+          "col": 1,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 7,
+          "cocosRect": {
+            "x": 480,
+            "y": 480,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 38,
+            "y0": 60,
+            "x1": 442,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 404,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "right_2",
+          "row": 2,
+          "col": 2,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 8,
+          "cocosRect": {
+            "x": 960,
+            "y": 480,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 38,
+            "y0": 65,
+            "x1": 442,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 404,
+            "h": 400
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "up_0",
+          "row": 3,
+          "col": 0,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 9,
+          "cocosRect": {
+            "x": 0,
+            "y": 0,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 65,
+            "y0": 60,
+            "x1": 415,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 350,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "up_1",
+          "row": 3,
+          "col": 1,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 10,
+          "cocosRect": {
+            "x": 480,
+            "y": 0,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 57,
+            "y0": 56,
+            "x1": 423,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 366,
+            "h": 409
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "up_2",
+          "row": 3,
+          "col": 2,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 11,
+          "cocosRect": {
+            "x": 960,
+            "y": 0,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 58,
+            "y0": 66,
+            "x1": 422,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 364,
+            "h": 399
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        }
+      ]
+    },
+    {
+      "id": "golem",
+      "name": "黑曜石巨像",
+      "tier": "boss",
+      "tierCn": "BOSS",
+      "scale": 5,
+      "file": "mob_golem_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_golem_walk_4dir",
+      "cell": 480,
+      "sheetSize": [
+        1440,
+        1920
+      ],
+      "contentHeightRange": [
+        230,
+        412
+      ],
+      "footYSet": [
+        465
+      ],
+      "gapToCellBottomSet": [
+        15
+      ],
+      "rightIsLeftMirror": false,
+      "mirrorPixelDiff": [
+        37151,
+        30886,
+        52595
+      ],
+      "directionConfidence": "低",
+      "directionNote": "左右行生成失败（只剩黑烟/残肢），不可用；up 仍正面",
+      "qualityNotes": "左右行第 2 帧只剩 230px 高残肢，整行主体丢失（生成/抠底失败），不可用；up 仍正面",
+      "frames": [
+        {
+          "name": "down_0",
+          "row": 0,
+          "col": 0,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 0,
+          "cocosRect": {
+            "x": 0,
+            "y": 1440,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 56,
+            "y0": 53,
+            "x1": 423,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 367,
+            "h": 412
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "down_1",
+          "row": 0,
+          "col": 1,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 1,
+          "cocosRect": {
+            "x": 480,
+            "y": 1440,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 56,
+            "y0": 60,
+            "x1": 423,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 367,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "down_2",
+          "row": 0,
+          "col": 2,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 2,
+          "cocosRect": {
+            "x": 960,
+            "y": 1440,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 54,
+            "y0": 65,
+            "x1": 425,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 371,
+            "h": 400
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "left_0",
+          "row": 1,
+          "col": 0,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 3,
+          "cocosRect": {
+            "x": 0,
+            "y": 960,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 92,
+            "y0": 60,
+            "x1": 387,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 295,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": true
+        },
+        {
+          "name": "left_1",
+          "row": 1,
+          "col": 1,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 4,
+          "cocosRect": {
+            "x": 480,
+            "y": 960,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 74,
+            "y0": 55,
+            "x1": 405,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 331,
+            "h": 410
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": true
+        },
+        {
+          "name": "left_2",
+          "row": 1,
+          "col": 2,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 5,
+          "cocosRect": {
+            "x": 960,
+            "y": 960,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 39,
+            "y0": 235,
+            "x1": 440,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 401,
+            "h": 230
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": true
+        },
+        {
+          "name": "right_0",
+          "row": 2,
+          "col": 0,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 6,
+          "cocosRect": {
+            "x": 0,
+            "y": 480,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 92,
+            "y0": 60,
+            "x1": 387,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 295,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": true
+        },
+        {
+          "name": "right_1",
+          "row": 2,
+          "col": 1,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 7,
+          "cocosRect": {
+            "x": 480,
+            "y": 480,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 74,
+            "y0": 55,
+            "x1": 405,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 331,
+            "h": 410
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": true
+        },
+        {
+          "name": "right_2",
+          "row": 2,
+          "col": 2,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 8,
+          "cocosRect": {
+            "x": 960,
+            "y": 480,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 39,
+            "y0": 235,
+            "x1": 440,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 401,
+            "h": 230
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": true
+        },
+        {
+          "name": "up_0",
+          "row": 3,
+          "col": 0,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 9,
+          "cocosRect": {
+            "x": 0,
+            "y": 0,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 90,
+            "y0": 53,
+            "x1": 389,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 299,
+            "h": 412
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "up_1",
+          "row": 3,
+          "col": 1,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 10,
+          "cocosRect": {
+            "x": 480,
+            "y": 0,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 98,
+            "y0": 60,
+            "x1": 381,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 283,
+            "h": 405
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        },
+        {
+          "name": "up_2",
+          "row": 3,
+          "col": 2,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 11,
+          "cocosRect": {
+            "x": 960,
+            "y": 0,
+            "w": 480,
+            "h": 480
+          },
+          "contentBBox": {
+            "x0": 74,
+            "y0": 64,
+            "x1": 405,
+            "y1": 465
+          },
+          "contentSize": {
+            "w": 331,
+            "h": 401
+          },
+          "footY": 465,
+          "gapToCellBottom": 15,
+          "warn": false
+        }
+      ]
+    },
+    {
+      "id": "dragon",
+      "name": "上古巨龙",
+      "tier": "super",
+      "tierCn": "超级BOSS",
+      "scale": 8,
+      "file": "mob_dragon_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_dragon_walk_4dir",
+      "cell": 768,
+      "sheetSize": [
+        2304,
+        3072
+      ],
+      "contentHeightRange": [
+        622,
+        669
+      ],
+      "footYSet": [
+        743,
+        744
+      ],
+      "gapToCellBottomSet": [
+        24,
+        25
+      ],
+      "rightIsLeftMirror": false,
+      "mirrorPixelDiff": [
+        0,
+        221405,
+        0
+      ],
+      "directionConfidence": "中",
+      "directionNote": "左右侧视清晰；up 行实为侧视且双翼被格边裁切",
+      "qualityNotes": "up 行左右都被格边裁切（x=0 与 768），且是侧视不是背面；基线 743/744 差 1px",
+      "frames": [
+        {
+          "name": "down_0",
+          "row": 0,
+          "col": 0,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 0,
+          "cocosRect": {
+            "x": 0,
+            "y": 2304,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 57,
+            "y0": 76,
+            "x1": 710,
+            "y1": 743
+          },
+          "contentSize": {
+            "w": 653,
+            "h": 667
+          },
+          "footY": 743,
+          "gapToCellBottom": 25,
+          "warn": false
+        },
+        {
+          "name": "down_1",
+          "row": 0,
+          "col": 1,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 1,
+          "cocosRect": {
+            "x": 768,
+            "y": 2304,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 59,
+            "y0": 98,
+            "x1": 708,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 649,
+            "h": 646
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "down_2",
+          "row": 0,
+          "col": 2,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 2,
+          "cocosRect": {
+            "x": 1536,
+            "y": 2304,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 62,
+            "y0": 96,
+            "x1": 706,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 644,
+            "h": 648
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "left_0",
+          "row": 1,
+          "col": 0,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 3,
+          "cocosRect": {
+            "x": 0,
+            "y": 1536,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 61,
+            "y0": 91,
+            "x1": 707,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 646,
+            "h": 653
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "left_1",
+          "row": 1,
+          "col": 1,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 4,
+          "cocosRect": {
+            "x": 768,
+            "y": 1536,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 74,
+            "y0": 96,
+            "x1": 693,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 619,
+            "h": 648
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "left_2",
+          "row": 1,
+          "col": 2,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 5,
+          "cocosRect": {
+            "x": 1536,
+            "y": 1536,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 69,
+            "y0": 101,
+            "x1": 699,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 630,
+            "h": 643
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "right_0",
+          "row": 2,
+          "col": 0,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 6,
+          "cocosRect": {
+            "x": 0,
+            "y": 768,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 61,
+            "y0": 91,
+            "x1": 707,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 646,
+            "h": 653
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "right_1",
+          "row": 2,
+          "col": 1,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 7,
+          "cocosRect": {
+            "x": 768,
+            "y": 768,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 74,
+            "y0": 96,
+            "x1": 693,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 619,
+            "h": 648
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "right_2",
+          "row": 2,
+          "col": 2,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 8,
+          "cocosRect": {
+            "x": 1536,
+            "y": 768,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 69,
+            "y0": 101,
+            "x1": 699,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 630,
+            "h": 643
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "up_0",
+          "row": 3,
+          "col": 0,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 9,
+          "cocosRect": {
+            "x": 0,
+            "y": 0,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 75,
+            "x1": 768,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 768,
+            "h": 669
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": true
+        },
+        {
+          "name": "up_1",
+          "row": 3,
+          "col": 1,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 10,
+          "cocosRect": {
+            "x": 768,
+            "y": 0,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 96,
+            "x1": 768,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 768,
+            "h": 648
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": true
+        },
+        {
+          "name": "up_2",
+          "row": 3,
+          "col": 2,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 11,
+          "cocosRect": {
+            "x": 1536,
+            "y": 0,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 0,
+            "y0": 122,
+            "x1": 768,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 768,
+            "h": 622
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": true
+        }
+      ]
+    },
+    {
+      "id": "void",
+      "name": "虚空吞噬者",
+      "tier": "super",
+      "tierCn": "超级BOSS",
+      "scale": 8,
+      "file": "mob_void_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_void_walk_4dir",
+      "cell": 768,
+      "sheetSize": [
+        2304,
+        3072
+      ],
+      "contentHeightRange": [
+        618,
+        656
+      ],
+      "footYSet": [
+        744
+      ],
+      "gapToCellBottomSet": [
+        24
+      ],
+      "rightIsLeftMirror": false,
+      "mirrorPixelDiff": [
+        131363,
+        145287,
+        131420
+      ],
+      "directionConfidence": "低",
+      "directionNote": "左右/up 都接近正面（多眼触手），朝向几乎无区分",
+      "qualityNotes": "触手横向铺满但未触边；up 仍带正面眼口",
+      "frames": [
+        {
+          "name": "down_0",
+          "row": 0,
+          "col": 0,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 0,
+          "cocosRect": {
+            "x": 0,
+            "y": 2304,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 73,
+            "y0": 96,
+            "x1": 694,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 621,
+            "h": 648
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "down_1",
+          "row": 0,
+          "col": 1,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 1,
+          "cocosRect": {
+            "x": 768,
+            "y": 2304,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 94,
+            "y0": 104,
+            "x1": 673,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 579,
+            "h": 640
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "down_2",
+          "row": 0,
+          "col": 2,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 2,
+          "cocosRect": {
+            "x": 1536,
+            "y": 2304,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 209,
+            "y0": 88,
+            "x1": 559,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 350,
+            "h": 656
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "left_0",
+          "row": 1,
+          "col": 0,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 3,
+          "cocosRect": {
+            "x": 0,
+            "y": 1536,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 189,
+            "y0": 96,
+            "x1": 578,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 389,
+            "h": 648
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "left_1",
+          "row": 1,
+          "col": 1,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 4,
+          "cocosRect": {
+            "x": 768,
+            "y": 1536,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 129,
+            "y0": 92,
+            "x1": 638,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 509,
+            "h": 652
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "left_2",
+          "row": 1,
+          "col": 2,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 5,
+          "cocosRect": {
+            "x": 1536,
+            "y": 1536,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 161,
+            "y0": 104,
+            "x1": 606,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 445,
+            "h": 640
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "right_0",
+          "row": 2,
+          "col": 0,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 6,
+          "cocosRect": {
+            "x": 0,
+            "y": 768,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 189,
+            "y0": 96,
+            "x1": 578,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 389,
+            "h": 648
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "right_1",
+          "row": 2,
+          "col": 1,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 7,
+          "cocosRect": {
+            "x": 768,
+            "y": 768,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 129,
+            "y0": 92,
+            "x1": 638,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 509,
+            "h": 652
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "right_2",
+          "row": 2,
+          "col": 2,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 8,
+          "cocosRect": {
+            "x": 1536,
+            "y": 768,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 161,
+            "y0": 104,
+            "x1": 606,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 445,
+            "h": 640
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "up_0",
+          "row": 3,
+          "col": 0,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 9,
+          "cocosRect": {
+            "x": 0,
+            "y": 0,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 79,
+            "y0": 126,
+            "x1": 689,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 610,
+            "h": 618
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "up_1",
+          "row": 3,
+          "col": 1,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 10,
+          "cocosRect": {
+            "x": 768,
+            "y": 0,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 84,
+            "y0": 96,
+            "x1": 684,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 600,
+            "h": 648
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "up_2",
+          "row": 3,
+          "col": 2,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 11,
+          "cocosRect": {
+            "x": 1536,
+            "y": 0,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 90,
+            "y0": 94,
+            "x1": 678,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 588,
+            "h": 650
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        }
+      ]
+    },
+    {
+      "id": "titan",
+      "name": "泰坦守卫",
+      "tier": "super",
+      "tierCn": "超级BOSS",
+      "scale": 8,
+      "file": "mob_titan_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_titan_walk_4dir",
+      "cell": 768,
+      "sheetSize": [
+        2304,
+        3072
+      ],
+      "contentHeightRange": [
+        551,
+        677
+      ],
+      "footYSet": [
+        744
+      ],
+      "gapToCellBottomSet": [
+        24
+      ],
+      "rightIsLeftMirror": false,
+      "mirrorPixelDiff": [
+        156692,
+        0,
+        0
+      ],
+      "directionConfidence": "低",
+      "directionNote": "左右仍偏正面，且左右第 0 帧构图偏矮约 100px",
+      "qualityNotes": "左右第 0 帧内容高 551（其余 648-650），构图偏矮且带台座，三段步态不一致",
+      "frames": [
+        {
+          "name": "down_0",
+          "row": 0,
+          "col": 0,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 0,
+          "cocosRect": {
+            "x": 0,
+            "y": 2304,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 170,
+            "y0": 96,
+            "x1": 597,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 427,
+            "h": 648
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "down_1",
+          "row": 0,
+          "col": 1,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 1,
+          "cocosRect": {
+            "x": 768,
+            "y": 2304,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 170,
+            "y0": 96,
+            "x1": 597,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 427,
+            "h": 648
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "down_2",
+          "row": 0,
+          "col": 2,
+          "dir": "down",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 2,
+          "cocosRect": {
+            "x": 1536,
+            "y": 2304,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 170,
+            "y0": 115,
+            "x1": 597,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 427,
+            "h": 629
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "left_0",
+          "row": 1,
+          "col": 0,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 3,
+          "cocosRect": {
+            "x": 0,
+            "y": 1536,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 106,
+            "y0": 193,
+            "x1": 661,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 555,
+            "h": 551
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": true
+        },
+        {
+          "name": "left_1",
+          "row": 1,
+          "col": 1,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 4,
+          "cocosRect": {
+            "x": 768,
+            "y": 1536,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 125,
+            "y0": 94,
+            "x1": 643,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 518,
+            "h": 650
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "left_2",
+          "row": 1,
+          "col": 2,
+          "dir": "left",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 5,
+          "cocosRect": {
+            "x": 1536,
+            "y": 1536,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 125,
+            "y0": 96,
+            "x1": 643,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 518,
+            "h": 648
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "right_0",
+          "row": 2,
+          "col": 0,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 6,
+          "cocosRect": {
+            "x": 0,
+            "y": 768,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 106,
+            "y0": 193,
+            "x1": 661,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 555,
+            "h": 551
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": true
+        },
+        {
+          "name": "right_1",
+          "row": 2,
+          "col": 1,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 7,
+          "cocosRect": {
+            "x": 768,
+            "y": 768,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 125,
+            "y0": 94,
+            "x1": 643,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 518,
+            "h": 650
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "right_2",
+          "row": 2,
+          "col": 2,
+          "dir": "right",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 8,
+          "cocosRect": {
+            "x": 1536,
+            "y": 768,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 125,
+            "y0": 96,
+            "x1": 643,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 518,
+            "h": 648
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "up_0",
+          "row": 3,
+          "col": 0,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactA",
+          "cocosFrameIndex": 9,
+          "cocosRect": {
+            "x": 0,
+            "y": 0,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 94,
+            "y0": 67,
+            "x1": 674,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 580,
+            "h": 677
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "up_1",
+          "row": 3,
+          "col": 1,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "pass",
+          "cocosFrameIndex": 10,
+          "cocosRect": {
+            "x": 768,
+            "y": 0,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 76,
+            "y0": 100,
+            "x1": 691,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 615,
+            "h": 644
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        },
+        {
+          "name": "up_2",
+          "row": 3,
+          "col": 2,
+          "dir": "up",
+          "action": "walk",
+          "sequence": "contactB",
+          "cocosFrameIndex": 11,
+          "cocosRect": {
+            "x": 1536,
+            "y": 0,
+            "w": 768,
+            "h": 768
+          },
+          "contentBBox": {
+            "x0": 94,
+            "y0": 96,
+            "x1": 673,
+            "y1": 744
+          },
+          "contentSize": {
+            "w": 579,
+            "h": 648
+          },
+          "footY": 744,
+          "gapToCellBottom": 24,
+          "warn": false
+        }
+      ]
+    }
+  ]
+}

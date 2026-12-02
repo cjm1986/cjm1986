@@ -1,0 +1,15 @@
+{
+  "name": "my-game-cocos",
+  "uuid": "70f0dd85-5487-4439-b20a-23c0c700e900",
+  "creator": {
+    "version": "3.8.8",
+    "registry": {
+      "remote": {}
+    },
+    "dependencies": {
+      "localization-editor": "1.0.4",
+      "plugin-import-2x": "1.1.10"
+    }
+  },
+  "version": "3.8.8"
+}
