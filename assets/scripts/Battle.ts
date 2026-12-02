@@ -6,7 +6,6 @@ import * as GD from './GameData';
 import {
     save, persist, recordTopRun, refreshSkinUnlocks, consumeResumeRun, AWAKEN_MAX,
 } from './SaveData';
-import { audioMgr } from './AudioMgr';
 import { sliceAtlas } from './Atlas';
 import {
     coverSprite, hex, mkLabel, mkNode, mkRect, mkSprite, setOpacity, tap,
@@ -763,7 +762,6 @@ export class Battle {
             for (let i = 0; i < 4; i++) this.spawnMonster('normal');
             this.drawRangeRing();
             this.refreshHud(true);
-            audioMgr.play('ui');
             return;
         }
         save.run = null;
@@ -776,7 +774,6 @@ export class Battle {
         }
         this.drawRangeRing();
         this.refreshHud(true);
-        audioMgr.play('ui');
     }
 
     private applyRunSnapshot(s: any): boolean {
@@ -1046,7 +1043,6 @@ export class Battle {
                     : (phase === 1 ? 'fast' : 'tank');
             if (!this.spawnMonster(kind)) break;
         }
-        audioMgr.play('warn', 0.7);
     }
 
     private spawnBoss(tier: BossTier = 'elite'): void {
@@ -1128,7 +1124,6 @@ export class Battle {
         this.redrawBossBar(b);
         node.setPosition(x, y, 0);
         this.shake = Math.max(this.shake, tier === 'super' ? 2.2 : tier === 'big' ? 1.6 : 1.1);
-        audioMgr.play('warn', 1);
     }
 
     // 每个难度收尾出一只首领：100 的倍数超级 BOSS、10 的倍数大 BOSS，其余精英，撞车取更高一级
@@ -1202,7 +1197,6 @@ export class Battle {
         }
         this.fireWave(aim, isCrit ? this.critDamageNow() : 1, 1,
             isCrit ? this.critBossDamageNow() : 1, 0);
-        audioMgr.play('slash', 0.5, 30);
     }
 
     // 发射一道刀气（speedBonus=0 时用标准飞行速度）
@@ -1424,8 +1418,7 @@ export class Battle {
         mkLabel(btn, '知道了', 13, '#1A1206', 0, 0, 120, 32, { bold: true });
         const close = mkLabel(node, '×', 20, '#9A8F80', 170, 52, 40, 40);
         tap(close.node, () => { if (node.isValid) node.destroy(); });
-        tap(btn, () => { audioMgr.play('ui', 0.6); if (node.isValid) node.destroy(); });
-        audioMgr.play('ui', 0.7);
+        tap(btn, () => { if (node.isValid) node.destroy(); });
         setTimeout(() => { if (node.isValid) node.destroy(); }, 10000);
     }
 
@@ -1440,7 +1433,6 @@ export class Battle {
         else if (this.combo >= 5) this.comboMult = 2;
         else this.comboMult = 1;
         if (this.comboMult > prev) {
-            audioMgr.play(this.comboMult >= 5 ? 'combo5' : (this.comboMult === 3 ? 'combo3' : 'combo2'), 0.8);
             // 慢动作只在倍率升档瞬间触发一次，不能每次击杀都续，否则高连击时永久 0.3 倍速
             if (this.comboMult >= 3) this.slowMotionUntil = this.clock + 200;
         }
@@ -1451,7 +1443,6 @@ export class Battle {
         if (this.combo > this.runBestCombo) this.runBestCombo = this.combo;
         save.totalKills += count;
         if (this.combo > save.bestCombo) save.bestCombo = this.combo;
-        audioMgr.play('kill', 0.6, 50);
         if (!this.rageMode) this.addRage(count);
     }
 
@@ -1485,7 +1476,6 @@ export class Battle {
         this.rage = 0;
         // 开启狂暴回复最大生命 10%，与吸血的高频小回区分定位
         this.playerHP = Math.min(this.playerMaxHP(), this.playerHP + Math.max(1, Math.round(this.playerMaxHP() * 0.1)));
-        audioMgr.play('rage', 1);
         this.shout('狂暴开始', 3.5);
         // 不闪屏：只让人物头像短暂亮一下，配合狂暴贴图与地面冲击波
         this.skillPulse = 1;
@@ -1534,7 +1524,6 @@ export class Battle {
         // 每次释放都消耗一次广告激活资格，下一次充能重新走广告流程
         this.ultAdState = 'idle';
         this.breakUltChain();
-        audioMgr.play('rage', 1);
         this.shout(forced ? '绝境·大招' : '大招', 3);
         this.spawnUltShot();
     }
@@ -1741,7 +1730,6 @@ export class Battle {
 
     private shout(text: string, shake: number): void {
         this.spawnFloat(text, this.player.x, this.player.y + 130, '#FFC857', 1.8, 1200);
-        audioMgr.play('warcry', 0.8);
         this.shake = Math.max(this.shake, shake);
         const color = (text.indexOf('觉醒') >= 0 || text.indexOf('狂暴') >= 0) ? '#FFC857' : '#FF6B35';
         this.spawnShock(this.player.x, this.player.y, Math.max(this.W, this.H) * 0.7, color, 800);
@@ -1789,7 +1777,6 @@ export class Battle {
         if (!this.levelUpChoices.length) { this.pendingLevelUps = 0; return; }
         this.levelUpOpen = true;
         this.levelUpChoiceAt = Date.now();
-        audioMgr.play('ui', 0.5);
         this.buildLevelUpUI();
     }
 
@@ -1810,7 +1797,6 @@ export class Battle {
         if (up.key === 'leech2') this.playerHP = Math.min(this.playerMaxHP(), this.playerHP + 20);
         // 累计流派觉醒次数，供牢笼「觉醒」页查看（上限 999）
         save.awaken[up.key] = Math.min(AWAKEN_MAX, (save.awaken[up.key] || 0) + 1);
-        audioMgr.play('ui', 0.8);
         this.drawRangeRing();
         this.pendingLevelUps = Math.max(0, this.pendingLevelUps - 1);
         if (this.pendingLevelUps > 0 && !GD.allRunSkillsMaxed(this.build)) {
@@ -1832,7 +1818,6 @@ export class Battle {
         if (this.levelUpOverlay && this.levelUpOverlay.isValid) this.levelUpOverlay.destroy();
         this.levelUpOverlay = null;
         this.levelUpCountdown = null;
-        audioMgr.play('ui', 0.6);
     }
 
     // ===== 拾取 =====
@@ -1889,7 +1874,6 @@ export class Battle {
             if (dist < 34 * K) {
                 o.vanish = 1;
                 o.vanishDur = 100;
-                audioMgr.play('pickup', 0.5, 70);
                 continue;
             }
             // 1 秒后自然消失：最后 200ms 收缩，收完再爆
@@ -1921,7 +1905,6 @@ export class Battle {
     }
 
     private openChest(tier: BossTier): void {
-        audioMgr.play('pickup', 0.9);
         // 宝箱不再强化已投入的觉醒卡，改为直接给觉醒点数；品质越高点数越多
         const points = tier === 'super' ? 40 : tier === 'big' ? 25 : 15;
         this.addEnergy(points);
@@ -2090,7 +2073,6 @@ export class Battle {
         // 皮肤减伤之外，狂暴期间再减伤 30%
         const real = Math.max(1, Math.round(dmg * (1 - this.skinBonus.contactResist) * (this.rageMode ? 0.7 : 1)));
         this.playerHP -= real;
-        audioMgr.play('hurt', 0.8, 130);
         this.contactInvulnUntil = this.clock + 500;
         this.shake = Math.max(this.shake, 1.2);
         this.hitGlow = Math.max(this.hitGlow, 1);
@@ -2205,7 +2187,6 @@ export class Battle {
         recordTopRun(this.runRawKills, this.runBestCombo, this.surviveTime);
         persist();
         const newSkins = refreshSkinUnlocks();
-        audioMgr.play('achievement', 0.9);
         this.onEnd({
             kills: this.runRawKills,
             timeSec: this.surviveTime,
@@ -2447,7 +2428,6 @@ export class Battle {
         r.ultMode = mkLabel(mode, '大招·自动', 13, '#C9B58E', 0, 0, 88, 22, { bold: true });
         tap(mode, () => {
             this.ultAuto = !this.ultAuto;
-            audioMgr.play('ui', 0.6);
             this.refreshHud(true);
         });
         // 点图标：手动模式下能量满时释放
@@ -2512,7 +2492,6 @@ export class Battle {
         }
         this.ultPending = false;
         this.castUltimate(false);
-        audioMgr.play('ui', 0.9);
     }
 
     private drawUltRing(): void {
@@ -2590,7 +2569,6 @@ export class Battle {
     // 碎链熔断：断链只用少量碎片 + 克制冲击波，不压暗画面、不做长震屏
     private breakUltChain(): void {
         this.ultChainBreakUntil = this.clock + 1200;
-        // 音效接入点（后续）：铁链崩断声，例如 audioMgr.play('chain_break', 0.9)
         const r = this.hudRefs;
         const btn: Node = r.ultBtn;
         if (!btn) return;
@@ -2902,7 +2880,6 @@ export class Battle {
         this.creditGoldProgress();
         this.writeRunSnapshot();
         persist();
-        audioMgr.play('ui', 0.6);
         const ov = mkNode(this.modal, 'Pause', 0, 0, this.W, this.H);
         ov.addComponent(BlockInputEvents);
         mkRect(ov, '#000000', 0, 0, this.W, this.H, 170);
@@ -2927,7 +2904,6 @@ export class Battle {
         this.paused = false;
         if (this.pauseOverlay && this.pauseOverlay.isValid) this.pauseOverlay.destroy();
         this.pauseOverlay = null;
-        audioMgr.play('ui', 0.6);
     }
 
     // 觉醒三选一：整屏觉醒背景 + 三张独立卡片

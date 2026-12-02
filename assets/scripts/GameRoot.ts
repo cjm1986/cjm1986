@@ -1,6 +1,6 @@
 import {
     _decorator, AssetManager, BlockInputEvents, Component, EditBox, EffectAsset, EventTouch, Graphics, Label, Mask,
-    Material, Node, ResolutionPolicy, SpriteFrame, UITransform, Vec3, assetManager, resources, view,
+    Material, Node, ResolutionPolicy, SpriteFrame, UITransform, assetManager, resources, view,
 } from 'cc';
 import * as GD from './GameData';
 import {
@@ -8,7 +8,6 @@ import {
     readSaveHistory, restoreSaveHistory, AWAKEN_MAX,
     readManualSave, requestResumeRun, clearRunSnapshot, hasRunSnapshot,
 } from './SaveData';
-import { audioMgr } from './AudioMgr';
 import { Battle, BattleResult } from './Battle';
 import { fetchLeaderboard, submitRun, LBData, rankGapForRun } from './LeaderboardService';
 import {
@@ -90,11 +89,6 @@ export class GameRoot extends Component {
         if (ut) ut.setContentSize(this.W, this.H);
 
         loadSave();
-        audioMgr.init();
-        audioMgr.setEnabled(save.sfxOn);
-        audioMgr.setMusicEnabled(save.musicOn);
-        audioMgr.setSfxVolume(save.sfxVol);
-        audioMgr.setMusicVolume(save.musicVol);
 
         this.root = mkNode(this.node, 'Root', 0, 0, this.W, this.H);
         const loadingBg = mkRect(this.root, '#060608', 0, 0, this.W, this.H, 255);
@@ -187,7 +181,6 @@ export class GameRoot extends Component {
                 }
             });
         })
-            .then(() => audioMgr.loadAll(this.artBundle))
             .then(() => new Promise<void>(resolve => {
                 resources.load('effects/hero-soft', EffectAsset, (e, ef) => {
                     if (!e && ef) this.heroEffect = ef;
@@ -223,7 +216,6 @@ export class GameRoot extends Component {
         const W = this.W, H = this.H, top = H / 2;
         const root = mkNode(this.root!, 'Menu', 0, 0, W, H);
         this.menuRoot = root;
-        audioMgr.playMusic('bgm_menu', 0.45);
 
         const skin = GD.skinDef(save.skins.selected);
         coverSprite(root, this.sf(`bg/main_${skin.key}`), W, H);
@@ -309,7 +301,7 @@ export class GameRoot extends Component {
             tap(cont, () => this.startBattle(true));
         }
 
-        // 游戏设置（保存进度 / 进度历史 / 音量设置）
+        // 游戏设置（保存进度 / 进度历史）
         const settingsBtn = mkRect(root, '#2a1a12', 0, settingsY, slotW, slotH, 235, 0, '#FFC857', 2);
         mkLabel(settingsBtn, '游 戏 设 置', Math.round(22 * K), '#FFC857', 0, 0, slotW - 20, slotH, { bold: true });
         tap(settingsBtn, () => this.showSettings());
@@ -337,8 +329,6 @@ export class GameRoot extends Component {
         const hasSlot = !!readManualSave();
         mkLabel(root, `仅 1 个存档位 · 保存会覆盖${hasSlot ? ' · 已有存档' : ''}`,
             Math.round(10 * K), '#999999', 0, top - (H - 12 * K), W - 30, 26 * K);
-
-        audioMgr.play('ui', 0.45);
     }
 
     // ===== 昵称创建 / 修改（规则与原版一致）=====
@@ -510,7 +500,6 @@ export class GameRoot extends Component {
         }
         save.nickname = name;
         persist();
-        audioMgr.play('ui', 0.8);
         this.closeNicknameDialog();
         this.showMenu();
     }
@@ -537,8 +526,6 @@ export class GameRoot extends Component {
         this.menuRoot = null;
         if (this.overlay && this.overlay.isValid) this.overlay.destroy();
         this.overlay = null;
-        audioMgr.play('ui', 0.8);
-        audioMgr.playMusic('bgm_battle', 0.5);
         this.battle = new Battle(this.root!, this.sfs,
             (r: BattleResult) => this.showResult(r),
             () => this.backToMenu(),
@@ -551,7 +538,7 @@ export class GameRoot extends Component {
         setTimeout(() => this.showMenu(), 0);
     }
 
-    // ===== 游戏设置（保存进度 / 进度历史 / 音量设置）=====
+    // ===== 游戏设置（保存进度 / 进度历史）=====
     private showSettings(): void {
         if (this.overlay && this.overlay.isValid) this.overlay.destroy();
         const W = this.W, H = this.H;
@@ -569,7 +556,6 @@ export class GameRoot extends Component {
         mkLabel(saveBtn, '保 存 进 度', 26, '#FFC857', 0, 0, btnW - 20, btnH, { bold: true });
         tap(saveBtn, () => {
             this.toast(writeManualSave() ? '进度已保存（已覆盖唯一存档位）' : '存档失败，请重试');
-            audioMgr.play('ui', 0.7);
         });
 
         // 进度历史：回到 3 条自动备份中的任意一条
@@ -582,31 +568,8 @@ export class GameRoot extends Component {
 
         mkLabel(ov, `仅 1 个存档位 · 每次保存会保留最近 3 条进度历史`,
             15, '#888888', 0, 108, cardW - 50, 26);
-        mkLabel(ov, '音 量 设 置', 24, '#FF6B35', 0, 52, cardW - 40, 36, { bold: true });
 
-        this.volumeRow(ov, 0, -44, btnW, '背景音乐', save.musicOn, save.musicVol, (v) => {
-            save.musicVol = v;
-            audioMgr.setMusicVolume(v);
-            persist();
-        }, () => {
-            save.musicOn = !save.musicOn;
-            audioMgr.setMusicEnabled(save.musicOn);
-            persist();
-            this.showSettings();
-        });
-
-        this.volumeRow(ov, 0, -180, btnW, '战斗音效', save.sfxOn, save.sfxVol, (v) => {
-            save.sfxVol = v;
-            audioMgr.setSfxVolume(v);
-            persist();
-        }, () => {
-            save.sfxOn = !save.sfxOn;
-            audioMgr.setEnabled(save.sfxOn);
-            persist();
-            this.showSettings();
-        });
-
-        const close = mkRect(ov, '#8B0000', 0, -326, 240, 64, 255, 10, '#FFC857', 2);
+        const close = mkRect(ov, '#8B0000', 0, -40, 240, 64, 255, 10, '#FFC857', 2);
         mkLabel(close, '完 成', 26, '#FFC857', 0, 0, 230, 60, { bold: true });
         tap(close, () => { if (this.overlay && this.overlay.isValid) this.overlay.destroy(); this.overlay = null; });
     }
@@ -662,64 +625,6 @@ export class GameRoot extends Component {
         const close = mkRect(ov, '#8B0000', 0, -330, 240, 64, 255, 10, '#FFC857', 2);
         mkLabel(close, '返 回', 26, '#FFC857', 0, 0, 230, 60, { bold: true });
         tap(close, () => { this.showSettings(); });
-    }
-
-    // 音量行：标签 + 开关 + 10 段可拖动音量条（对齐原版样式）
-    private volumeRow(parent: Node, x: number, y: number, w: number, label: string,
-        on: boolean, vol: number, onVol: (v: number) => void, onToggle: () => void): void {
-        // 行内统一留白：标签左缘、音量条左右缘、开关右缘互相对齐
-        const pad = 26;
-        // 整行沿用开关配色：开启为红底金框金字，关闭为暗底灰框灰字
-        const row = mkRect(parent, on ? '#8B0000' : '#2a2a2e', x, y, w, 128, 255, 8,
-            on ? '#FFC857' : '#555555', 1.5);
-        mkLabel(row, label, 22, on ? '#FFC857' : '#888888', -w / 2 + pad + 100, 34, 200, 34,
-            { align: 'left', bold: true });
-        const toggleW = 120, toggleH = 48;
-        const toggle = mkRect(row, on ? '#6E0000' : '#1C1C20', w / 2 - pad - toggleW / 2, 34, toggleW, toggleH,
-            255, 6, on ? '#FFC857' : '#555555', 1.5);
-        mkLabel(toggle, on ? '开' : '关', 21, on ? '#FFC857' : '#888888', 0, 0, 110, 44, { bold: true });
-        tap(toggle, onToggle);
-
-        // 10 段音量条：点击或拖动到某一段即设定音量
-        const n = 10, gap = 4, segH = 24, barH = 34, inset = 5;
-        const barW = w - pad * 2;
-        const segsW = barW - inset * 2;
-        const segW = (segsW - gap * (n - 1)) / n;
-        const bar = mkNode(row, 'VolumeBar', 0, -34, barW, barH + 14);
-        mkRect(bar, '#000000', 0, 0, barW, barH, 0, 2, '#5A4A3A', 1.5);
-        const segs: Graphics[] = [];
-        for (let i = 0; i < n; i++) {
-            const seg = mkNode(bar, 'Seg', -segsW / 2 + segW / 2 + i * (segW + gap), 0, segW, segH);
-            segs.push(seg.addComponent(Graphics));
-        }
-        let current = vol;
-        const paint = (v: number) => {
-            const active = Math.round(Math.max(0, Math.min(1, v)) * n);
-            segs.forEach((g, i) => {
-                g.clear();
-                g.fillColor = hex(i < active ? (on ? '#FF6B35' : '#555555') : '#242424');
-                g.rect(-segW / 2, -segH / 2, segW, segH);
-                g.fill();
-            });
-        };
-        paint(current);
-
-        const ut = bar.getComponent(UITransform)!;
-        const apply = (e: EventTouch) => {
-            const p = e.getUILocation();
-            const lp = ut.convertToNodeSpaceAR(new Vec3(p.x, p.y, 0));
-            const v = Math.max(0.1, Math.min(1, Math.round(((lp.x + segsW / 2) / segsW) * n) / n));
-            if (Math.abs(v - current) < 0.001) return;
-            current = v;
-            paint(v);
-            onVol(v);
-        };
-        bar.on(Node.EventType.TOUCH_START, (e: EventTouch) => { e.propagationStopped = true; apply(e); }, this);
-        bar.on(Node.EventType.TOUCH_MOVE, (e: EventTouch) => { e.propagationStopped = true; apply(e); }, this);
-        bar.on(Node.EventType.TOUCH_END, (e: EventTouch) => {
-            e.propagationStopped = true;
-            if (on) audioMgr.play('ui', 0.5);
-        }, this);
     }
 
     // ===== 成就 / 排行 / 牢笼（对齐原版 index.html 布局、配色与文案）=====
@@ -896,7 +801,6 @@ export class GameRoot extends Component {
                 }
                 save.titleKey = equipped ? '' : a.key;
                 persist();
-                audioMgr.play('ui', 0.7);
                 this.showAchievements();
             });
         });
@@ -925,7 +829,6 @@ export class GameRoot extends Component {
             tap(chip, () => {
                 if ((i === 1) === this.lbOnline) return;
                 this.lbOnline = i === 1;
-                audioMgr.play('ui', 0.7);
                 this.showLeaderboard();
             });
         });
@@ -1081,7 +984,6 @@ export class GameRoot extends Component {
             tap(tab, () => {
                 if (this.campTab === t.key) return;
                 this.campTab = t.key;
-                audioMgr.play('ui', 0.6);
                 this.showCamp();
             });
         });
@@ -1153,7 +1055,6 @@ export class GameRoot extends Component {
                     const curCost = GD.awakenUpgradeCost(cur);
                     if (save.awakenPoints < curCost) {
                         if (!quiet) {
-                            audioMgr.play('ui', 0.4);
                             this.toast('觉醒点数不足');
                         }
                         return false;
@@ -1161,7 +1062,6 @@ export class GameRoot extends Component {
                     save.awakenPoints -= curCost;
                     save.awaken[u.key] = cur + 1;
                     persist();
-                    audioMgr.play('ui', 0.8);
                     refresh();
                     return true;
                 };
@@ -1231,7 +1131,6 @@ export class GameRoot extends Component {
                 const curPrice = GD.upgradePrice(u.base, cur);
                 if (save.totalGold < curPrice) {
                     if (!quiet) {
-                        audioMgr.play('ui', 0.4);
                         this.toast(`军资不足 · 还需 ${GD.formatNum(curPrice - save.totalGold)} 军资`);
                     }
                     return false;
@@ -1239,7 +1138,6 @@ export class GameRoot extends Component {
                 save.totalGold -= curPrice;
                 save.upgrades[u.key] = cur + 1;
                 persist();
-                audioMgr.play('ui', 0.8);
                 refresh();
                 return true;
             };
@@ -1316,10 +1214,9 @@ export class GameRoot extends Component {
                 0, 0, 110, 26, { bold: selected });
 
             this.tapInView(list.view, card, () => {
-                if (!unlocked) { audioMgr.play('ui', 0.4); return; }
+                if (!unlocked) { return; }
                 save.skins.selected = sk.key;
                 persist();
-                audioMgr.play('ui', 0.8);
                 this.showSkins();
             });
         });
@@ -1408,10 +1305,8 @@ export class GameRoot extends Component {
             saveTxt.string = '已 保 存';
             saveTxt.color = hex('#9BD46B');
             this.toast('进度已保存 · 回主界面可继续');
-            audioMgr.play('ui', 0.8);
         });
 
         mkLabel(root, `最高击杀纪录 ${GD.formatNum(save.bestKills)}`, 18, '#888888', 0, -H / 2 + 100, W - 60, 28);
-        audioMgr.play('achievement', 0.8);
     }
 }
