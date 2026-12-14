@@ -4,6 +4,10 @@
 
   /* Add your custom configuration here. */
   "compilerOptions": {
-    "strict": false
-  }
+    "strict": false,
+    "skipLibCheck": true,
+    "lib": ["ES2017", "DOM"]
+  },
+  /* 只检查游戏脚本，不把编辑器扩展里的第三方 TypeScript 一起纳入 */
+  "include": ["assets/scripts/**/*.ts"]
 }

@@ -1,7 +1,7 @@
 {
   "id": "mob_walk_4dir_batch2",
   "version": 1,
-  "desc": "艾泽拉斯幸存者怪物行走图 第二批 16 套（普通3 / 精英5 / BOSS5 / 超级BOSS3），透明底 PNG，四向 × 3 帧行走",
+  "desc": "焦土荒原幸存者怪物行走图 第二批 16 套（普通3 / 精英5 / BOSS5 / 超级BOSS3），透明底 PNG，四向 × 3 帧行走",
   "cellByTier": {
     "normal": 128,
     "elite": 288,
@@ -101,20 +101,20 @@
     "anchorAdvice": "按整帧底部对齐：pivotY = 1 - gapToCellBottom/cell（normal 0.96875 / elite 0.96875 / boss 0.96875 / super 0.96875）"
   },
   "notes": [
-    "右向行是否为左向镜像因套而异：仅 murloc / frosttroll / frostgiant / abom 4 套逐像素一致，其余为独立生成，不能统一用 flipX",
-    "已核对：zip 内没有 treant 图集，README 说明其已替换为 abom",
+    "右向行是否为左向镜像因套而异：仅 bogfin / rimebrute / rimecolossus / stitchbeast 4 套逐像素一致，其余为独立生成，不能统一用 flipX",
+    "已核对：zip 内没有 treant 图集，README 说明其已替换为 stitchbeast",
     "本批只有行走帧，不含 待机/攻击/受击/死亡",
     "sheet 为原始文件直接拷贝，未压缩/未重采样"
   ],
   "sets": [
     {
-      "id": "murloc",
-      "name": "沼泽鱼人",
+      "id": "bogfin",
+      "name": "泥沼鳍民",
       "tier": "normal",
       "tierCn": "普通",
       "scale": 1,
-      "file": "mob_murloc_walk_4dir.png",
-      "cocosPath": "art/tex/atlas/mob_murloc_walk_4dir",
+      "file": "mob_bogfin_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_bogfin_walk_4dir",
       "cell": 128,
       "sheetSize": [
         384,
@@ -850,13 +850,13 @@
       ]
     },
     {
-      "id": "orcgrunt",
-      "name": "兽人步兵",
+      "id": "embergrunt",
+      "name": "灰烬步兵",
       "tier": "normal",
       "tierCn": "普通",
       "scale": 1,
-      "file": "mob_orcgrunt_walk_4dir.png",
-      "cocosPath": "art/tex/atlas/mob_orcgrunt_walk_4dir",
+      "file": "mob_embergrunt_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_embergrunt_walk_4dir",
       "cell": 128,
       "sheetSize": [
         384,
@@ -1221,13 +1221,13 @@
       ]
     },
     {
-      "id": "orcwarlord",
-      "name": "兽人督军",
+      "id": "cinderwarlord",
+      "name": "焦土督军",
       "tier": "elite",
       "tierCn": "精英",
       "scale": 3,
-      "file": "mob_orcwarlord_walk_4dir.png",
-      "cocosPath": "art/tex/atlas/mob_orcwarlord_walk_4dir",
+      "file": "mob_cinderwarlord_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_cinderwarlord_walk_4dir",
       "cell": 288,
       "sheetSize": [
         864,
@@ -1594,13 +1594,13 @@
       ]
     },
     {
-      "id": "dk",
-      "name": "亡灵骑士",
+      "id": "graveknight",
+      "name": "墓誓骑士",
       "tier": "elite",
       "tierCn": "精英",
       "scale": 3,
-      "file": "mob_dk_walk_4dir.png",
-      "cocosPath": "art/tex/atlas/mob_dk_walk_4dir",
+      "file": "mob_graveknight_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_graveknight_walk_4dir",
       "cell": 288,
       "sheetSize": [
         864,
@@ -2336,13 +2336,13 @@
       ]
     },
     {
-      "id": "direwolf",
-      "name": "血牙狼王",
+      "id": "duskfang",
+      "name": "暮牙狼王",
       "tier": "elite",
       "tierCn": "精英",
       "scale": 3,
-      "file": "mob_direwolf_walk_4dir.png",
-      "cocosPath": "art/tex/atlas/mob_direwolf_walk_4dir",
+      "file": "mob_duskfang_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_duskfang_walk_4dir",
       "cell": 288,
       "sheetSize": [
         864,
@@ -2707,13 +2707,13 @@
       ]
     },
     {
-      "id": "frosttroll",
-      "name": "冰霜巨魔",
+      "id": "rimebrute",
+      "name": "霜脊巨魔",
       "tier": "elite",
       "tierCn": "精英",
       "scale": 3,
-      "file": "mob_frosttroll_walk_4dir.png",
-      "cocosPath": "art/tex/atlas/mob_frosttroll_walk_4dir",
+      "file": "mob_rimebrute_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_rimebrute_walk_4dir",
       "cell": 288,
       "sheetSize": [
         864,
@@ -3078,13 +3078,13 @@
       ]
     },
     {
-      "id": "pitlord",
-      "name": "深渊领主",
+      "id": "abysswarden",
+      "name": "渊狱领主",
       "tier": "boss",
       "tierCn": "BOSS",
       "scale": 5,
-      "file": "mob_pitlord_walk_4dir.png",
-      "cocosPath": "art/tex/atlas/mob_pitlord_walk_4dir",
+      "file": "mob_abysswarden_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_abysswarden_walk_4dir",
       "cell": 480,
       "sheetSize": [
         1440,
@@ -3449,13 +3449,13 @@
       ]
     },
     {
-      "id": "dreadlord",
-      "name": "恐惧魔王",
+      "id": "nightterror",
+      "name": "梦魇君主",
       "tier": "boss",
       "tierCn": "BOSS",
       "scale": 5,
-      "file": "mob_dreadlord_walk_4dir.png",
-      "cocosPath": "art/tex/atlas/mob_dreadlord_walk_4dir",
+      "file": "mob_nightterror_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_nightterror_walk_4dir",
       "cell": 480,
       "sheetSize": [
         1440,
@@ -3822,13 +3822,13 @@
       ]
     },
     {
-      "id": "frostgiant",
-      "name": "冰霜巨人",
+      "id": "rimecolossus",
+      "name": "霜骸巨人",
       "tier": "boss",
       "tierCn": "BOSS",
       "scale": 5,
-      "file": "mob_frostgiant_walk_4dir.png",
-      "cocosPath": "art/tex/atlas/mob_frostgiant_walk_4dir",
+      "file": "mob_rimecolossus_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_rimecolossus_walk_4dir",
       "cell": 480,
       "sheetSize": [
         1440,
@@ -4193,13 +4193,13 @@
       ]
     },
     {
-      "id": "abom",
-      "name": "缝合憎恶",
+      "id": "stitchbeast",
+      "name": "缝骨巨怪",
       "tier": "boss",
       "tierCn": "BOSS",
       "scale": 5,
-      "file": "mob_abom_walk_4dir.png",
-      "cocosPath": "art/tex/atlas/mob_abom_walk_4dir",
+      "file": "mob_stitchbeast_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_stitchbeast_walk_4dir",
       "cell": 480,
       "sheetSize": [
         1440,
@@ -5308,13 +5308,13 @@
       ]
     },
     {
-      "id": "void",
-      "name": "虚空吞噬者",
+      "id": "nethermaw",
+      "name": "虚渊吞噬者",
       "tier": "super",
       "tierCn": "超级BOSS",
       "scale": 8,
-      "file": "mob_void_walk_4dir.png",
-      "cocosPath": "art/tex/atlas/mob_void_walk_4dir",
+      "file": "mob_nethermaw_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_nethermaw_walk_4dir",
       "cell": 768,
       "sheetSize": [
         2304,
@@ -5679,13 +5679,13 @@
       ]
     },
     {
-      "id": "titan",
-      "name": "泰坦守卫",
+      "id": "stonewarden",
+      "name": "石冠守卫",
       "tier": "super",
       "tierCn": "超级BOSS",
       "scale": 8,
-      "file": "mob_titan_walk_4dir.png",
-      "cocosPath": "art/tex/atlas/mob_titan_walk_4dir",
+      "file": "mob_stonewarden_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_stonewarden_walk_4dir",
       "cell": 768,
       "sheetSize": [
         2304,

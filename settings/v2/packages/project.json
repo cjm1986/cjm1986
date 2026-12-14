@@ -1,3 +1,7 @@
 {
-  "__version__": "1.0.6"
+  "__version__": "1.0.6",
+  "launchScene": "db://assets/Main.scene",
+  "scenes": [
+    "db://assets/Main.scene"
+  ]
 }

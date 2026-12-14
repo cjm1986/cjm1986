@@ -1,7 +1,7 @@
 {
   "id": "mob_walk_4dir",
   "version": 1,
-  "desc": "艾泽拉斯小怪行走图 3 套（骷髅战士 / 食尸鬼 / 燃烧小鬼），透明底 PNG 图集",
+  "desc": "焦土荒原小怪行走图 3 套（骷髅战士 / 墓啮者 / 余烬小鬼），透明底 PNG 图集",
   "cell": {
     "width": 128,
     "height": 128
@@ -463,10 +463,10 @@
       ]
     },
     {
-      "id": "ghoul",
-      "name": "食尸鬼",
-      "file": "mob_ghoul_walk_4dir.png",
-      "cocosPath": "art/tex/atlas/mob_ghoul_walk_4dir",
+      "id": "gravewretch",
+      "name": "墓啮者",
+      "file": "mob_gravewretch_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_gravewretch_walk_4dir",
       "sheetSize": [
         384,
         512
@@ -823,10 +823,10 @@
       ]
     },
     {
-      "id": "imp",
-      "name": "燃烧小鬼",
-      "file": "mob_imp_walk_4dir.png",
-      "cocosPath": "art/tex/atlas/mob_imp_walk_4dir",
+      "id": "cinderling",
+      "name": "余烬小鬼",
+      "file": "mob_cinderling_walk_4dir.png",
+      "cocosPath": "art/tex/atlas/mob_cinderling_walk_4dir",
       "sheetSize": [
         384,
         512
