@@ -1,0 +1,8 @@
+{
+  "name": "get_extended_apis",
+  "description": "🟡 Get extended APIs quick reference: createRoom, getRoomList, joinRoom, kickRoomPlayer, disconnect, updatePlayerCustomStatus. ONLY use when user explicitly requests room list UI, custom room creation, friend invitation, or player kick functionality. These are OPTIONAL.",
+  "arguments": {
+    "type": "object",
+    "properties": {}
+  }
+}

@@ -1,72 +1,85 @@
 ﻿import {
-    BlockInputEvents, BoxCollider2D, Color, DistanceJoint2D, EffectAsset, ERigidBody2DType,
-    Graphics, HingeJoint2D, Label, Mask, Material, Node, RigidBody2D, Size, Sprite,
-    EventTouch, SpriteFrame, UIOpacity, UITransform, Vec2, view,
+    BlockInputEvents, Color, EffectAsset,
+    Graphics, Label, Mask, Material, Node, Sprite,
+    EventTouch, SpriteFrame, UIOpacity, UITransform, view,
 } from 'cc';
 import * as GD from './GameData';
 import {
-    save, persist, RunRecord, isAutoCastEnabled, isAutoCastUnlocked,
-    setAutoCastEnabled, AUTO_CAST_UNLOCK_MS, rollStageWaveChest, getAccountStatLevel,
-    getPetLevel,
+    save, persist, RunRecord, rollStageWaveChest, getAccountStatLevel,
+    getPetLevel, getSkillLevel, StageWaveChestReward,
 } from './SaveData';
 import {
     accountAttackBonus, accountHpBonus, accountHasteBonus,
     accountLifestealPerKill, accountCritRateBonus, accountCritDamageBonus,
-    accountCoinsPerSecond, accountStatCost, accountStatValue, accountTitle,
-    accountLevelCost, ACCOUNT_BASE_ATTACK, ACCOUNT_BASE_HP, ACCOUNT_LEVEL_MAX,
-    ACCOUNT_STAT_DEFS, AccountStatKey,
+    runAccountStatCost, accountStatValue, accountTitle,
+    accountCoinsPerSecond, accountLevelCost, ACCOUNT_BASE_ATTACK, ACCOUNT_BASE_HP, ACCOUNT_LEVEL_MAX,
+    ACCOUNT_STAT_DEFS, ACCOUNT_PANEL, AccountStatKey,
 } from './AccountGrowth';
 import {
-    ultAttackBonus, ultChargeBonus, ultSlowRatio, ultSlowDurationMs,
-    rageAttackBonus, rageHasteBonus, rageCritRateBonus, rageCritDamageBonus,
+    ultAttackBonus, ultSlowRatio, ultSlowDurationMs,
+    ultCritRateBonus, ultCritDamageBonus,
+    rageAttackBonus, rageCritRateBonus, rageCritDamageBonus,
+    weaponSkillIntervalMs, weaponSkillDamageCardMult,
 } from './MatrixGrowth';
 import { audioMgr } from './AudioMgr';
-import { showRewardedAd, REWARDED_AD_UNIT_REVIVE, REWARDED_AD_UNIT_RESULT } from './Ads';
+import { showRewardedAd, REWARDED_AD_UNIT_REVIVE } from './Ads';
 import { sliceAtlas, sliceDarkMonsters } from './Atlas';
-import { PET_DEFS } from './Pets';
 import {
-    UI, hex, mkLabel, mkNode, mkRect, mkSprite, setOpacity, tap,
-    mkCard, mkButton, mkSigil, mkDivider, mkResourceBadge, SigilKind, wxTopInset,
+    PET_DEFS, petPassiveValue, petPassiveText, petCombatDef,
+    petCombatSkillText,
+} from './Pets';
+import { SKILL_DEFS } from './Skills';
+import { PetCombatManager, PetTarget, PetDamageResult } from './PetCombat';
+import {
+    UI, BACK_BUTTON_PALETTE, hex, mkLabel, mkNode, mkRect, mkSprite, setOpacity, tap, coverSprite,
+    mkCard, mkButton, mkSigil, mkSkillIcon, mkStatIcon, SKILL_ICON_SIZE, mkDivider, mkResourceBadge, SigilKind,
+    mkBottomReturnButton, BOTTOM_RETURN_BAR_HEIGHT,
+    uiHex,
 } from './UIKit';
 
 export interface StageBattleConfig {
-    def: GD.StageDef;
+    def: GD.StageDef | GD.DungeonDef;
     attemptId: string;
+    dungeon?: boolean;
 }
 
-// 三选一金币刷新价格；免费重抽次数仍来自已有局内效果，互不影响。
-const RUN_CARD_REROLL_COINS = 20;
+// 三选一刷新消耗永久军资；免费重抽次数仍来自已有局内效果，互不影响。
+const RUN_CARD_REROLL_COST = 20;
 
 export interface BattleResult {
     kills: number;
     diff: number;
     timeSec: number;
-    // 关卡结束时累计获得的局内金币，由结算入口按 1:1 转为永久军资。
+    // 旧版局内金币产出已移除；gold 恒为 0。goldSpent 是本局消耗的永久军资。
     gold: number;
+    goldSpent: number;
     eliteKills: number;
     detail: string;
     // 本次死亡是否已结算过：续战快照带 settled 标记时不再重复入榜、重复计场次
     alreadySettled: boolean;
-    // 成就判定事实：本局吃箱数 / 复活次数 / 广告复活反杀 / 残血反杀 / 成型流派
+    // 成就判定事实：本局吃箱数 / 复活次数 / 广告复活反杀 / 残血反杀
     chestsOpened: number;
     reviveUsed: number;
     adReviveBossKill: boolean;
     lowHpBossKill: boolean;
-    schools: string[];
+    // 本局最终卡牌等级：仅用于结算时更新图鉴历史最高
+    cards?: Record<string, number>;
+    // 暂停页选择“返回主界面”时：仍完成账目结算，但不展示结算面板。
+    skipResult?: boolean;
     // 关卡结果使用 stage；下面的旧快照类型仅为历史战报兼容保留
     stage?: {
         id: number; attemptId: string; won: boolean;
-        reason: 'clear' | 'boss' | 'death' | 'timeout' | 'quit';
+        reason: 'clear' | 'boss' | 'death' | 'timeout' | 'quit' | 'execution';
         wave: number; totalWaves: number;
+        dungeon?: boolean;
     };
     // 旧无尽续战快照结构；当前关卡结算不再生成或写入
     snapshot?: {
         active: boolean; record: RunRecord; realKills: number; hp: number; level: number;
         xp: number; bricks: number; credited: number; settled: boolean;
-        runCoins?: number; runCoinFraction?: number;
         cards?: Record<string, number>; picks?: number;
         items?: Record<string, number>; itemOrder?: string[]; itemPicks?: number;
-        focus?: string; speed?: number;
+        speed?: number;
         chestsOpened?: number; reviveUsed?: number; adReviveUsed?: boolean;
         adReviveBossKill?: boolean; lowHpBossKill?: boolean; timeCredited?: number;
     };
@@ -97,6 +110,12 @@ interface Monster {
     splitChild: boolean;
     // 入场保护：spawning=true 时免伤/免控/不攻击；进入可视区且满时长后自动解除
     spawnAt: number; spawnGuard: number; spawning: boolean;
+    // 副本机关停顿截止时刻（clock，毫秒）
+    stunUntil: number;
+    // 副本机制易伤截止时刻（clock，毫秒）：破势/破防期间受到伤害提高 15%
+    vulnUntil: number;
+    // 副本机制标记：hound=猎犬、shadow=演武残影、guard=重甲亲卫、hunter=快速猎手、disciple=试炼弟子
+    tag?: string;
 }
 // 分裂体弹丸：走对象池，同屏硬上限见 PROJ_HARD_CAP
 interface MobProjectile {
@@ -115,10 +134,18 @@ interface Boss {
     bar: Node; barFill: Graphics; barLabel: Label; barW: number; barH: number;
     slowUntil: number; frostAt: number;
     ultSlowUntil: number; ultSlowRatio: number;
+    // 宠物专属技能的短时震慑；副本机关的 bossStaggerUntil 独立保留。
+    stunUntil?: number;
     // 下次啃咬时刻（clock，毫秒）；0 表示尚未贴线
     biteAt: number;
     // 入场保护：出生后先淡入，满时长且进入可视区前不结算伤害/啃咬
     spawnAt: number; spawnGuard: number; spawning: boolean;
+    // BOSS 副本专属：5 分钟静止 → 狂暴追踪 → 近身处决
+    dungeonExecution?: boolean;
+    // 教学样板首领的阶段标记（如 p70 / p40 / p60 / p30），保证每个阶段只触发一次
+    phases: Set<string>;
+    // 副本机关易伤截止时刻（clock，毫秒）：试炼钟破势、禁武碑破防、巢穴虚弱、符印破防
+    vulnUntil: number;
 }
 interface BladeWave {
     node: Node; x: number; y: number; vx: number; vy: number; angle: number;
@@ -128,21 +155,57 @@ interface BladeWave {
     // 上一帧逻辑位置：命中判定用扫掠线段，避免高速/掉帧时穿怪漏判
     prevX: number; prevY: number;
     hitMonsters: Set<Monster>; hitBosses: Set<Boss>;
-    // 控制流「霜附·弹射」：命中减速目标且穿透耗尽后再飞向一个新目标，只触发一次
+    // 「霜蚀·弹射」：命中减速目标且穿透耗尽后再飞向一个新目标，只触发一次
     bounces: number;
     // 本次刀光最近一次命中的目标是否处于减速状态（霜附·弹射的触发条件）
     lastHitSlowed: boolean;
+    // 技能刀光：飞行与普通刀光共用链路，到射程终点后按类型爆炸并结算
+    skill?: 'ult' | 'rage';
 }
-interface Orb { node: Node; x: number; y: number; value: number; age: number; vanish: number; vanishDur: number; }
-// 能量消失时的金色火星/碎片
+// 圣剑命中后的火星
 interface Spark { x: number; y: number; vx: number; vy: number; life: number; maxLife: number; size: number; color: string; }
-interface Chest { node: Node; x: number; y: number; age: number; tier: BossTier; kind: 'energy' | 'item'; }
+interface Chest { node: Node; x: number; y: number; age: number; tier: BossTier; }
+// 升级技能宝箱：在场内漫游，点击后才打开三选一；与 BOSS 掉落的遗物匣分开。
+interface SkillChest {
+    node: Node; art: Node; haloOp: UIOpacity;
+    x: number; y: number; vx: number; vy: number;
+    age: number; turnIn: number; phase: number;
+}
+// 副本场景机关：点击触发，每波或每阶段独立存在
+type DungeonMechanicKind =
+    | 'gate' | 'swordTomb' | 'ballista'
+    | 'crystal' | 'drum' | 'bell' | 'stele' | 'egg' | 'sigil';
+interface DungeonMechanic {
+    kind: DungeonMechanicKind;
+    node: Node; art: Node; haloOp: UIOpacity; label: Label;
+    x: number; y: number;
+    phase: number;
+    // 所属波次（0 起）：波次结束时清理；-1 表示首领战阶段或开场常驻
+    wave: number;
+    // 弩炮余弹
+    charge: number;
+    // 首领阶段标识（如 p70 / p40 / p80），用于多实例机关结算
+    phaseId?: string;
+    // 限时机关到期时刻（clock，毫秒）：卵囊 10 秒、符印 12 秒
+    expiresAt?: number;
+    dead: boolean;
+}
 interface FloatText { node: Node; label: Label; x: number; y: number; life: number; maxLife: number; opacity: UIOpacity; }
+interface WaveRewardToast {
+    node: Node;
+    art: Node;
+    glow: Node;
+    amountLabel: Label;
+    amount: number;
+    rewardName: '财宝' | '战魂';
+    age: number;
+    duration: number;
+    baseY: number;
+}
 interface Shock { node: Node; g: Graphics; r: number; maxR: number; life: number; maxLife: number; color: string; }
-interface FxPulse {
-    node: Node; life: number; maxLife: number; fromX: number; fromY: number;
-    // 释放自转：spin 为随机角速度（度/秒，含正负方向），angle 为当前累计角度
-    spin: number; angle: number;
+interface BossClawFx {
+    node: Node; g: Graphics; life: number; maxLife: number;
+    angle: number; size: number; cross: boolean;
 }
 // 原地死亡动画：播完图集里的死亡帧后淡出销毁，不做位移
 interface DeathAnim {
@@ -154,27 +217,6 @@ interface DeathAnim {
     poolable: boolean;
 }
 interface Blood { x: number; y: number; vx: number; vy: number; life: number; }
-
-// ===== 2D 假布娃娃（死亡时物理散落）=====
-interface RagdollPiece {
-    node: Node;
-    rigid: RigidBody2D;
-    col: BoxCollider2D;
-    width: number;
-    height: number;
-}
-interface Ragdoll {
-    pieces: RagdollPiece[];
-    joints: HingeJoint2D[];
-    elapsed: number;
-    total: number;
-    fadeDur: number;
-    baseX: number;
-    baseY: number;
-    floorY: number;
-    leftX: number;
-    rightX: number;
-}
 
 const BATTLE_ITEM_SIGILS: Record<string, SigilKind> = {
     fang: 'arrow', edge: 'sword', blood: 'shield', wisdom: 'book',
@@ -191,43 +233,27 @@ const DIFF_ATK_GROWTH = 1.09;
 const DIFF_SECONDS_PER_LEVEL = 15;
 // 刀光基础单次伤害（暴击时整体替换为暴击倍率，见 critDamageNow）
 const BLADE_HIT_DAMAGE = 1;
-// 大招：前方扇形内所有目标（含精英/首领/超级首领）造成「当前刀光单次伤害 × 此倍率」
-// 只做可调常量，不改普攻/怪物曲线；技能强度卡继续乘算
-const ULT_DAMAGE_MULT = 5;
-// 大招扇形：约 120 度，覆盖屏宽；射程按屏幕长边放大，确保屏内目标都能吃到
-const ULT_FAN_DEG = 120;
-const ULT_FAN_RANGE_MULT = 1.2;
-// 大招手动释放后的冷却
-const ULT_COOLDOWN_MS = 4000;
-// 狂暴主动技能：CD 8 秒、持续 7 秒；攻速 +50%、伤害 ×1.5
-const RAGE_COOLDOWN_MS = 8000;
-const RAGE_DURATION_MS = 7000;
-const RAGE_HASTE_MULT = 1.5;
-const RAGE_DAMAGE_MULT = 1.5;
-// 自动狂暴的血量阈值：沿用刷怪压力判定的「半血」口径。
-// 狂暴自带 10% 最大生命回复 + 30% 减伤，半血开可挡住下一波爆发；
-// 阈值再高会在满血小怪期白白浪费，再低则可能来不及扛住啃咬连击。
-const RAGE_AUTO_HP_RATIO = 0.5;
-// 自动大招策略：false=能量满且冷却结束立即释放（默认，允许空放）；
-// true=只有场上存在已进场的敌人时才释放（更省能量，但可能长期攒着不放）。
-const ULT_AUTO_REQUIRE_TARGET = false;
+// 圣剑/战意技能刀光：以普通刀光单次伤害为基础，命中与穿透规则和普攻一致
+const WEAPON_SKILL_DAMAGE_MULT = 1.5;
+// 两把武器各自独立的首次发射延迟；后续间隔读取 MatrixGrowth
+const WEAPON_FIRST_DELAY_MS: Record<'ult' | 'rage', number> = { ult: 350, rage: 900 };
 // 技能按钮内部几何（基准 88）：图标直径 / 图标圆心相对按钮中心的下移量 / 冷却环与图标边缘的固定内边距
-const SKILL_ICON_D = 75;
+const SKILL_ICON_D = 66;
 const SKILL_ICON_CY = -3;
-const SKILL_RING_PAD = 6;
-// 局内自动释放开关：右下角小圆钮；视觉 64px，热区不小于 44K
-const AUTO_TOGGLE_D = 64;
-const AUTO_TOGGLE_HIT = Math.round(56 * K);
-const AUTO_TOGGLE_HIT_H = Math.round(68 * K);
-const AUTO_TOGGLE_TEXT_Y = -(AUTO_TOGGLE_D / 2 + 16);
-const AUTO_TOGGLE_RIGHT_GAP = Math.round(20 * K);
-const AUTO_TOGGLE_BOTTOM_GAP = Math.round(20 * K);
-// 自动按钮提示气泡：内边距 / 高度 / 安全边距 / 距按钮视觉边缘 / 底部 toast 高度
-const AUTO_BUBBLE_PAD_X = 16;
-const AUTO_BUBBLE_H = 40;
-const AUTO_BUBBLE_EDGE = Math.round(16 * K);
-const AUTO_BUBBLE_GAP = Math.round(12 * K);
-const AUTO_BUBBLE_TOAST_LIFT = Math.round(52 * K);
+const SKILL_RING_PAD = 3;
+// 圣剑/战意按钮整体下移量（基准 720 宽，随按钮缩放）
+const SKILL_BTN_DROP = 18;
+// 左侧已选技能图标列：统一沿纵向向上排列；行距收紧，整列略向下靠近武器按钮。
+const LEARNED_SKILL_ROW_STEP = 58;
+const LEARNED_SKILL_DOWN = 28;
+// ===== 武器视觉基准：刀光 / 圣剑 / 战意共用同一把武器的长度与锚点 =====
+// 刀身可视长度（刀光贴图基准）；旋转与缩放都绕锚点进行
+const WEAPON_LEN = 91 * K;
+// 锚点比例：0.5 表示以刀身中点为旋转中心，0 表示刀柄
+const WEAPON_ANCHOR_Y = 0.5;
+// 技能飞行体使用各自原有素材与尺寸；普通刀光只属于人物攻击。
+const ULT_WAVE_SCALE = 150 / 91;
+const RAGE_WAVE_SCALE = 220 / 91;
 // 广告复活清怪半径：按短边 40% 计算，720 宽下约 288px
 const REVIVE_CLEAR_RATIO = 0.4;
 // 接触伤害单次上限：以该怪物自身攻击为基准（×1.5），不改怪物攻击数值
@@ -237,21 +263,25 @@ const CONTACT_HP_CAP_RATIO = 0.35;
 // 啃咬：贴到栅栏/底线后每 1200ms 咬一次；咬之前 250ms 挤压前摇，不再持续掉血
 const BITE_INTERVAL_MS = 1200;
 const BITE_WINDUP_MS = 250;
+// 教学样板副本机制参数
+const DUNGEON_GATE_STUN_MS = 1000;          // 断闸停顿普通怪 1 秒
+const HUNT_STOMP_WINDUP_MS = 2500;          // 首领猎场：践踏蓄力 2.5 秒
+const HUNT_STOMP_INTERRUPT_STAGGER_MS = 1500; // 弩炮打断后的首领硬直
+const HUNT_BALLISTA_MAX_CHARGE = 3;          // 弩炮整场上限 3 发
+const HUNT_STOMP_DAMAGE_RATIO = 0.18;        // 践踏命中伤害：最大生命 18%
 // 入场保护：出生后先淡入；满保护时长且真正进入可视区后，才恢复伤害/控制/攻击
 const SPAWN_GUARD_MOB_MS = 500;
 const SPAWN_GUARD_ELITE_MS = 800;
 const SPAWN_ALPHA_MIN = 120;
-// 战斗区顶部不可见边界：位于顶部 HUD 战旗下沿（遮住 114px）再往下 20px
+// 顶部信息栏整体上移 30px，使三块底板上沿贴齐屏幕顶部；战斗边界保持原值。
+const HUD_TOP_LIFT = 30;
 const HUD_BANNER_BLOCK_H = 114;
 const BATTLE_TOP_GAP = 20;
+// 可攻击标准线：在原战斗区顶部边界下继续下移；怪物越过该线后才可被选中和伤害。
+const MONSTER_ENTRY_DROP = 160;
 // 玩家最大生命随局内等级成长：每级 +8%，每满 5 级额外 +5%
 const HP_GROWTH_PER_LEVEL = 0.08;
 const HP_GROWTH_BONUS_PER_5 = 0.05;
-// 技能释放自转：每次释放随机方向、随机转速（度/秒），只作用于视觉，不影响判定
-const SKILL_SPIN_MIN = 720;
-const SKILL_SPIN_MAX = 1080;
-// 大招视觉时长倍率：飞行与炸开整体延长 60%（只影响特效停留，不改伤害/范围/冷却）
-const ULT_FX_TIME_SCALE = 1.6;
 // ===== 性能上限与对象池 =====
 // 同屏小怪硬上限：任何倍速都受此约束
 const MOB_HARD_CAP = 80;
@@ -270,9 +300,10 @@ const FLOAT_MAX = 48;
 const BLOOD_MAX = 120;
 // 死亡动画并发上限：大招清屏/M 档集中死亡时只保留最近一批
 const DEATH_ANIM_MAX = 24;
-// 宝箱飘落并发上限
+// 遗物宝箱飘落并发上限
 const CHEST_MAX = 8;
-const RAGDOLL_MAX = 12;
+// 升级技能宝箱：同屏最多 3 个，其余奖励排队，避免连续升级时铺满战场
+const SKILL_CHEST_MAX = 3;
 // 小怪节点池上限（复用死亡后回收的怪物节点）
 const MOB_NODE_POOL_MAX = 80;
 
@@ -307,8 +338,8 @@ const SEPARATE_CELL = 160;
 // 纵向最小间距比例：横向重叠时补一点纵向错位，避免多怪完全叠在同一 y
 const SEPARATE_VERTICAL_RATIO = 0.12;
 // 倍速：只加快怪物刷新与运动，不改变玩家技能、战斗计时和同屏上限
-const SPEED_TIERS = [1, 2, 3];
-const SPEED_LABELS = ['×1', '×2', '×3'];
+const SPEED_TIERS = [1, 2, 3, 4, 5, 6, 7, 8];
+const SPEED_LABELS = ['×1', '×2', '×3', '×4', '×5', '×6', '×7', '×8'];
 // 两侧暗黑边框宽度：怪物活动范围限制在这条通道内，永远不压边框
 const LANE_MARGIN = 30;
 
@@ -363,6 +394,9 @@ const MOB_NORMAL_EXTRA_RATE = 0.35;
 const MOB_TIER_WEIGHT: Record<string, number> = { normal: 6, elite: 3, boss: 2, super: 1 };
 // 档位体型倍率（只改切图尺寸，不改血量/速度逻辑）
 const MOB_TIER_SCALE: Record<string, number> = { normal: 1, elite: 1.15, boss: 1.28, super: 1.42 };
+// 怪物外观开关：false 时优先播放 mob_* 行走帧；true 时恢复暗黑单帧立绘。
+// 只影响表现，不影响刷新、属性、行为、碰撞与存档。
+const DARK_MOB_ART_ENABLED = false;
 // 暗黑立绘的视觉高度：保持原档位的压迫感，但不把 2:3 竖图压进旧方形格。
 const DARK_MOB_HEIGHT: Record<string, number> = { normal: 82, elite: 112, boss: 145, super: 178 };
 // 档位数值成长：与首领 8/32/120 的血量几何倍率对齐，普通怪走基础曲线
@@ -404,7 +438,7 @@ const SKIN_SLASH_ALIGN: Record<string, { rotation: number; offset: number }> = {
 };
 
 // 大招贴图可见内容框（PNG 左上角坐标，alpha > 8）：用于去掉透明边后居中
-const ULT_ICON_TRIM: Record<string, [number, number, number, number]> = {
+export const ULT_ICON_TRIM: Record<string, [number, number, number, number]> = {
     default: [12, 4, 670, 660],
     gapblade: [46, 45, 569, 624],
     stormtongue: [26, 37, 648, 594],
@@ -412,12 +446,12 @@ const ULT_ICON_TRIM: Record<string, [number, number, number, number]> = {
     ashcrown: [0, 10, 704, 694],
 };
 // 狂暴贴图可见内容框（fx_rage*.png，448×448）：同样去透明边后铺满圆形按钮
-const RAGE_ICON_TRIM: Record<string, [number, number, number, number]> = {
-    default: [0, 0, 448, 448],
-    gapblade: [0, 45, 448, 403],
-    stormtongue: [0, 0, 448, 448],
-    bloodbind: [59, 54, 350, 332],
-    ashcrown: [0, 0, 448, 427],
+export const RAGE_ICON_TRIM: Record<string, [number, number, number, number]> = {
+    default: [44, 15, 402, 402],
+    gapblade: [57, 54, 346, 341],
+    stormtongue: [42, 36, 371, 356],
+    bloodbind: [60, 55, 347, 330],
+    ashcrown: [25, 26, 421, 396],
 };
 
 export class Battle {
@@ -440,11 +474,11 @@ export class Battle {
     // 栅栏栏体上沿（怪物/首领的停步基准 = 上沿再留 2px）
     private fenceTopY = 0;
     private pickupLayer: Node;
+    private skillChestLayer: Node;
     private playerNode: Node;
     private playerSprite: Sprite;
     private rangeG: Graphics;
     private fxFront: Node;
-    private skillFxLayer: Node;
     private barLayer: Node;
     private bloodG: Graphics;
     private sparkG: Graphics;
@@ -461,12 +495,14 @@ export class Battle {
     public W = 720;
     public H = 1280;
 
-    private clock = 0;
+    clock = 0;
     // 真实时间：UI 呼吸/脉冲等不受倍速影响
     private realClock = 0;
     private paused = false;
     private ended = false;
     private pauseOverlay: Node | null = null;
+    private infoOverlay: Node | null = null;
+    private infoResumeAfterClose = false;
 
     private player = { x: 0, y: 0 };
     private worldW = 0;
@@ -488,15 +524,12 @@ export class Battle {
         shotIdx: number;
         claimed: Set<Monster | Boss>;
     }[] = [];
-    private orbs: Orb[] = [];
     private sparks: Spark[] = [];
     private chests: Chest[] = [];
     private floats: FloatText[] = [];
     private shocks: Shock[] = [];
-    private fxPulses: FxPulse[] = [];
     private fxMat: Material | null = null;
     private deathAnims: DeathAnim[] = [];
-    private ragdolls: Ragdoll[] = [];
     private bloods: Blood[] = [];
 
     private gruntFrames: SpriteFrame[] = [];
@@ -513,7 +546,7 @@ export class Battle {
     private spawnTimer = 0;
     // 动态出怪节奏：0=原节奏，1=最快（间隔约缩短一半），平滑增减
     private spawnBoost = 0;
-    // 本局倍速档位：0/1/2 对应 ×1/×2/×3
+    // 本局倍速档位：依次对应 ×1～×8
     private speedIdx = 0;
     private get speedMult(): number {
         return SPEED_TIERS[this.speedIdx] || 1;
@@ -526,12 +559,9 @@ export class Battle {
     private playerHP = 100;
     private maxHPBonus = 0;
     private hpGrowthCounter = 0;
-    private skinBonus: GD.SkinStats = GD.aggregateSkinStats(['default']);
     private contactInvulnUntil = 0;
 
-    // 狂暴主动技能：不再靠击杀蓄怒，CD 由 HUD 小按钮控制
-    private rageMode = false;
-    // 天赋生存线：免死符剩余次数、开局护盾截止时刻；构筑线：本局重抽次数
+    // 旧生存/构筑字段：当前固定为 0，仅保留复活、护盾与免费刷新的运行时状态
     private reviveLeft = 0;
     private shieldUntil = 0;
     private runRerolls = 0;
@@ -539,75 +569,48 @@ export class Battle {
     private reviveAdUsed = false;
     private revivePrompt: Node | null = null;
     private reviveAdLoading = false;
-    private rageTimeLeft = 0;
-    private rageCooldownUntil = 0;
-    // 自动狂暴已响应过的 BOSS：每只只触发一次；WeakSet 不阻止节点回收
-    private autoRageAnsweredBosses = new WeakSet<Boss>();
-    // 进战斗时读一次解锁状态；updateAutoCast 还会按到期时间实时判定
-    private autoCastUnlockedAtStart = false;
-    // 局内解锁广告：防止连点重复拉起
-    private autoAdLoading = false;
-    // 首次进入气泡：节点/透明度/剩余毫秒；静态标记保证一次运行只提示一次
-    private autoHintNode: Node | null = null;
-    private autoHintOp: UIOpacity | null = null;
-    private autoHintLife = 0;
-    private static autoHintShown = false;
-
-    // 大招：刀光命中积攒能量，满 100 后可手动点 HUD 按钮释放，也可由自动释放开关触发
-    private ultEnergy = 0;
-    private ultCooldownUntil = 0;
+    // 圣剑/战意连续技能的下次发射倒计时；暂停时随战斗 clock 一起停住
+    private weaponSkillTimer: Record<'ult' | 'rage', number> = { ult: 0, rage: 0 };
     private _lastUltKey = '';
-    // 大招刀光：从人物位置飞向画面中央，到达后停住炸开，扇形结算
-    private ultShot: {
-        node: Node; x: number; y: number; vx: number; vy: number;
-        fromX: number; fromY: number; tx: number; ty: number; life: number;
-        spin: number; angle: number;
-    } | null = null;
-    // 命中后的局部炸开（放大渐隐）
-    private ultBurst: {
-        node: Node; op: UIOpacity; life: number; maxLife: number; spin: number; angle: number;
-    } | null = null;
+    // BOSS 副本专属血条的上一帧绘制缓存
+    private _lastBossBarKey = '';
     private runLevel = 1;
     private runXP = 0;
-    // 局内金币：用于本局三选一刷新；累计获得量在关卡结束时按 1:1 转为军资。
-    private runCoins = 0;
-    private runCoinsEarned = 0;
-    private runCoinFraction = 0;
-    // 本局特训从永久存档等级起步，升级只消耗本局金币，不写回存档。
+    // 本局升级与刷新消耗的永久军资，仅用于结算净变化展示。
+    private runGoldSpent = 0;
+    // 每秒军资的不足 1 零头与定期存档计时；等级提升后按新等级继续累计。
+    private runGoldFraction = 0;
+    private runIncomeSaveMs = 0;
+    // 本局账号等级影响每秒军资产出；局内提升只保留到本局结束，不写回账号等级。
     private runAccountLevel = Math.max(1, Math.min(ACCOUNT_LEVEL_MAX, Math.floor(save.accountLevel) || 1));
-    // 特训只有装在 skillSlots 里才生效：未装的一律为 0
+    // 六项基础特训无条件完整继承局外等级；局内继续加点只保留到本局结束。
     private runStatLevels: Record<AccountStatKey, number> = ((): Record<AccountStatKey, number> => {
-        const equipped = new Set<string>();
-        for (const k of save.skillSlots) if (k) equipped.add(k);
         const out: Record<string, number> = {};
-        for (const def of ACCOUNT_STAT_DEFS) out[def.key] = equipped.has(def.key) ? getAccountStatLevel(def.key) : 0;
+        for (const def of ACCOUNT_STAT_DEFS) out[def.key] = getAccountStatLevel(def.key);
         return out as Record<AccountStatKey, number>;
     })();
     // 宠物装配 buff：从 petSlots 计算，不碰核心公式，只加独立叠加层
     private petBuff = this.computePetBuffs();
-    private runEnergyTotal = 0;
+    private petCombat!: PetCombatManager;
 
-    private computePetBuffs(): { hpPct: number; atkPct: number; hastePct: number; critRateAdd: number; coinPerSec: number; reflectRate: number; slowChance: number } {
-        const out = { hpPct: 0, atkPct: 0, hastePct: 0, critRateAdd: 0, coinPerSec: 0, reflectRate: 0, slowChance: 0 };
+    private computePetBuffs(): {
+        hpPct: number; atkPct: number; hastePct: number; critRateAdd: number;
+        reflectRate: number; slowChance: number; eliteDamagePct: number; goldPct: number;
+    } {
+        const out = {
+            hpPct: 0, atkPct: 0, hastePct: 0, critRateAdd: 0,
+            reflectRate: 0, slowChance: 0, eliteDamagePct: 0, goldPct: 0,
+        };
         const keys = new Set(save.petSlots.filter(k => !!k) as string[]);
         if (keys.size === 0) return out;
         for (const def of PET_DEFS) {
             if (!keys.has(def.key)) continue;
+            // 上阵实体死亡期间，其玩家被动同步失效；复活后恢复。
+            if (this.petCombat && !this.petCombat.alive(def.key)) continue;
             const lv = getPetLevel(def.key);
             if (!(lv > 0)) continue;
-            const pctLv = 1 + (lv - 1) * 0.25; // Lv1 基础，每级 +25% 效果
-            switch (def.role) {
-                case '生命护盾': out.hpPct += 0.05 * pctLv; break;
-                case '前排护卫': out.hpPct += 0.03 * pctLv; break;
-                case '追踪猎杀': out.atkPct += 0.05 * pctLv; break;
-                case '暴击爆发': out.critRateAdd += 0.03 * pctLv; break;
-                case '攻速强化': out.hastePct += 0.08 * pctLv; break;
-                case '军资收益': out.coinPerSec += 0.3 * pctLv; break;
-                case '寻宝资源': out.coinPerSec += 0.2 * pctLv; break;
-                case '辅助型': out.atkPct += 0.02 * pctLv; out.hpPct += 0.02 * pctLv; break;
-                case '承伤反伤': out.reflectRate += 0.08 * pctLv; break;
-                case '减速控制': out.slowChance += 0.10 * pctLv; break;
-                default: break;
+            for (const passive of def.passives) {
+                out[passive.stat] += petPassiveValue(passive, lv);
             }
         }
         return out;
@@ -616,10 +619,10 @@ export class Battle {
     // ===== 局内成长层（方案 A 幸存者化）=====
     // 局内卡等级：击杀升级后三选一累加，续战快照会原样保存
     private cardLv: Record<string, number> = {};
-    // 本局倾向流派：三选一里固定 2 张来自该流派
-    private focusSchool: GD.School = 'swarm';
     // 待选卡次数：一次经验结算可能连续跨越多个等级
     private cardPicks = 0;
+    // 已生成在场内、等待玩家点击的技能宝箱；每个箱子对应一次 cardPicks。
+    private skillChests: SkillChest[] = [];
     private cardPanel: Node | null = null;
     // 局内饰品：等级、获得顺序与待开启掉落；cardPanel 也复用为饰品选择遮罩
     private itemLv: Record<string, number> = {};
@@ -630,7 +633,6 @@ export class Battle {
     private trainingFeedbackLabel: Label | null = null;
     private runSpecialKills = 0;
     private runEliteKills = 0;
-    private runRageKills = 0;
     // 真实击杀数：成就/排行榜/结算用它，bricks 只作军资计数，避免碎骨之握放大口径
     private runRawKills = 0;
     // 展示用累计战功：按「本次伤害 / 同档小怪基准血量 × 难度权重」累加，只增不减
@@ -640,7 +642,7 @@ export class Battle {
     // 续战自带的「已结算」标记：同一场战斗续战再死亡时不再重复入榜 / 计场次
     private runSettled = false;
     // ===== 成就判定事实（结算时随 BattleResult 一起交给成就系统）=====
-    private runChestsOpened = 0;      // 本局已吃宝箱数
+    private runChestsOpened = 0;       // 本局开启的遗物匣数量
     private runReviveUsed = 0;        // 本局复活次数（免死符 + 广告）
     private runAdReviveBossKill = false; // 广告复活后反杀过 BOSS
     private runLowHpBossKill = false;    // 残血 1% 时反杀过 BOSS
@@ -655,29 +657,65 @@ export class Battle {
     private stageSpawnTimer = 0;
     private stageIntermission = 0;
     private stageBossSpawned = false;
+    private stageEliteSpawned = false;
     private stageElapsed = 0;
+    // BOSS 副本：开场只有一只超级 BOSS；300 秒后放弃原位并追踪玩家。
+    private static readonly DUNGEON_BOSS_ENRAGE_SEC = 300;
+    private dungeonBoss: Boss | null = null;
+    private dungeonEnraged = false;
+    private dungeonExecution: Boss | null = null;
+    private dungeonExecutionNextHitAt = 0;
+    private dungeonNextWalkFxAt = 0;
+    private dungeonClawFx: BossClawFx[] = [];
+    // ===== 教学样板副本：场景机关与阶段状态 =====
+    private mechanicLayer: Node | null = null;
+    private dungeonMechanics: DungeonMechanic[] = [];
+    private dungeonDangerNode: Node | null = null;
+    private dungeonDangerG: Graphics | null = null;
+    // 首领猎场：践踏蓄力截止时刻（clock，毫秒）；<=0 表示未蓄力
+    private huntStompUntil = 0;
+    private huntEnraged = false;
+    // 首领硬直截止时刻（clock，毫秒）
+    private bossStaggerUntil = 0;
+    // 其余六个副本的机关与阶段状态
+    private drumBuffUntil = 0;                  // 兽王战鼓：兽血攻速加成截止
+    private wuBuffUntil = 0;                    // 禁武碑：武道领悟技能增伤截止
+    private ritualCastUntil = 0;                // 精英试炼场：聚气引导截止
+    private ritualCastDuration = 3000;
+    private ritualCastStage: 'p50' | 'p25' | '' = '';
+    private ritualBellSpawned = false;
+    private stelePhaseStart: Record<string, number> = {};
+    private nestPhases: Record<string, { alive: number; settled: boolean }> = {};
+    private sigilPhases: Record<string, { alive: number; settled: boolean }> = {};
+    private nestHasteUntil = 0;
+    private nestHastePct = 0;
+    private sigilHasteUntil = 0;
+    private sigilHastePct = 0;
+    private nestFury = false;
+    private guardAuraNode: Node | null = null;
+    private guardAuraOp: UIOpacity | null = null;
     // 本局每 10 波宝箱已领取节点，防止同一波重复领取
     private claimedWaveChests = new Set<number>();
+    private waveRewardLayer: Node | null = null;
+    private waveRewardToasts: WaveRewardToast[] = [];
 
     private shake = 0;
     private avatarNode: Node | null = null;
     private avatarGlowOp: UIOpacity | null = null;
-    private playerFlashOp: UIOpacity | null = null;
-    private flashUltMs = 0;
-    private flashRageMs = 0;
     // 血量告急提示：本局只触发一次，计时用于淡入/停留/淡出
     private hpWarnShown = false;
     private hpWarnT = -1;
     private skillPulse = 0;
     private hudRefs: any = {};
+    // 左侧已选技能图标：统一挂在同一列容器下，按卡牌 key 复用节点
+    private learnedSkillNodes = new Map<string, { node: Node; lv: Label }>();
+    private learnedSkillColumn: Node | null = null;
+    private _learnedSkillKey = '';
     // 技能按钮整体缩放：按屏幕宽度等比缩放，窄屏不互相压住
     private skillUiScale = 1;
     // 技能按钮内部几何：以按钮实际尺寸算出的 k 为准，图标与冷却环共用同一套坐标
     private skillBtnK = 1;
     private skillRingR = 0;
-    // 自动角标节点：每帧按开关状态刷新显隐，避免只在建 HUD 时读一次旧状态
-    private ultAutoBadge: Node | null = null;
-    private rageAutoBadge: Node | null = null;
     private saveTipNode: Node | null = null;
     constructor(
         root: Node,
@@ -716,14 +754,17 @@ export class Battle {
         this.waveLayer = mkNode(this.world, 'Waves');
         this.fxFront = mkNode(this.world, 'FxFront');
         this.playerNode = mkNode(this.world, 'Player');
-        // 技能特效独立层：狂暴飞行与终极刀光都盖在人物和怪物之上
-        this.skillFxLayer = mkNode(this.world, 'SkillFx');
+        this.petCombat = new PetCombatManager(this, this.world, this.assets);
+        // 升级宝箱也要盖在怪物与刀光之上，避免漫游到怪堆后点不到。
+        this.skillChestLayer = mkNode(this.world, 'SkillChests');
+        // 教学样板副本机关：需要稳定点击，放在怪物与刀光之上。
+        this.mechanicLayer = mkNode(this.world, 'DungeonMechanics');
         // 人物背后的暖色光晕，增强底部站位的存在感（随立绘等比收缩）
         const auraSize = Math.round(260 * HERO_RATIO);
         const auraNode = mkNode(this.playerNode, 'Aura', 0, Math.round(30 * HERO_RATIO), auraSize, auraSize);
         const ag = auraNode.addComponent(Graphics);
         for (const [rad, alpha] of [[120, 7], [98, 11], [76, 15]] as [number, number][]) {
-            ag.fillColor = hex('#FFB347', alpha);
+            ag.fillColor = uiHex('#FFB347', alpha);
             ag.circle(0, 0, Math.round(rad * HERO_RATIO));
             ag.fill();
         }
@@ -748,7 +789,7 @@ export class Battle {
         const glow = mkNode(this.playerNode, 'AvatarGlow', 0, HERO_RING_CY, AVATAR_D + 12, AVATAR_D + 12);
         const gg = glow.addComponent(Graphics);
         gg.lineWidth = 3;
-        gg.strokeColor = hex('#FFC857', 210);
+        gg.strokeColor = uiHex('#FFC857', 210);
         gg.circle(0, 0, AVATAR_D / 2 + 2);
         gg.stroke();
         this.avatarGlowOp = glow.addComponent(UIOpacity);
@@ -773,13 +814,6 @@ export class Battle {
         const portraitY = Math.round(AVATAR_D / 2 - 3 - ph * (0.5 - crop.hair)) - 2;
         // 不再套柔边/暗角材质：圆内只保留人物图本身，避免半透明重影
         this.playerSprite = mkSprite(avatar, portrait, 0, portraitY, pw, ph);
-        // 本体短闪层：只在头像遮罩内叠白，亮一下后回落，不闪全屏
-        const flash = mkNode(avatar, 'AvatarFlash', 0, 0, AVATAR_D, AVATAR_D);
-        const fg = flash.addComponent(Graphics);
-        fg.fillColor = hex('#FFFFFF', 255);
-        fg.circle(0, 0, AVATAR_D / 2 + 2);
-        fg.fill();
-        this.playerFlashOp = setOpacity(flash, 0);
         if (this.fxEffect) {
             this.fxMat = new Material();
             this.fxMat.initialize({ effectName: this.fxEffect.name });
@@ -790,6 +824,9 @@ export class Battle {
         this.barLayer = mkNode(this.world, 'Bars');
         this.bloodG = mkNode(this.fxFront, 'Blood').addComponent(Graphics);
         this.sparkG = mkNode(this.fxFront, 'Sparks').addComponent(Graphics);
+        // 可攻击标准线：仅作位置参考，实际判定由 isMonsterVisible/isBossVisible 执行。
+        mkRect(this.fxFront, '#FFD27A', this.W / 2, this.entryCeilingY(), this.W - 24, 7, 38);
+        mkRect(this.fxFront, '#FFE7B0', this.W / 2, this.entryCeilingY(), this.W - 24, 2, 190);
 
         // 受击反馈：只在屏幕四周叠一圈柔和的暗红泛光，不闪白
         this.hitGlowNode = mkNode(this.layer, 'HitGlow', 0, 0, this.W, this.H);
@@ -798,7 +835,7 @@ export class Battle {
         for (let i = 0; i < rows; i++) {
             const t = i / (rows - 1);
             const a = Math.round(90 * Math.pow(1 - t, 2));
-            hg.fillColor = hex('#7A0A0A', a);
+            hg.fillColor = uiHex('#7A0A0A', a);
             hg.rect(-this.W / 2, this.H / 2 - (i + 1) * band, this.W, band + 1);
             hg.fill();
             hg.rect(-this.W / 2, -this.H / 2 + i * band, this.W, band + 1);
@@ -884,6 +921,14 @@ export class Battle {
     private buildCave(): void {
         const W = this.W, H = this.H;
         this.floorG = mkNode(this.bgLayer, 'Floor').addComponent(Graphics);
+        const dungeon = this.dungeonDef();
+        if (dungeon) {
+            // 三类副本使用已有战场原图叠加在程序化地面上，形成独立场景色调。
+            const artKey = dungeon.kind === 'pet' ? 'bg/battle_toxic'
+                : dungeon.kind === 'skill' ? 'bg/battle_cold' : 'bg/battle_blood';
+            const art = coverSprite(this.bgLayer, this.sf(artKey), W, H);
+            setOpacity(art.node, 178);
+        }
         this.buildLaneRails();
 
         // 底部压暗，保证 HUD 与人物可读
@@ -943,25 +988,25 @@ export class Battle {
     private drawSideRail(g: Graphics, side: number, H: number, M: number): void {
         const k = M / 40;
         const top = H / 2, bot = -H / 2;
-        g.fillColor = hex('#06070A');
+        g.fillColor = uiHex('#06070A');
         g.rect(-M / 2, bot, M, H);
         g.fill();
-        g.fillColor = hex('#22262E', 255);
+        g.fillColor = uiHex('#22262E', 255);
         g.rect(-M * 0.14, bot, M * 0.32, H);
         g.fill();
-        g.fillColor = hex('#000000', 210);
+        g.fillColor = uiHex('#000000', 210);
         g.rect(-M / 2, bot, M * 0.1, H);
         g.fill();
         const lineW = 2;
         const innerX = side < 0 ? M / 2 - lineW : -M / 2;
-        g.fillColor = hex('#A17B36', 240);
+        g.fillColor = uiHex('#A17B36', 240);
         g.rect(innerX, bot, lineW, H);
         g.fill();
-        g.fillColor = hex('#E4C079', 120);
+        g.fillColor = uiHex('#E4C079', 120);
         g.rect(side < 0 ? M / 2 - lineW - 1 : -M / 2 + lineW - 1, bot, 1, H);
         g.fill();
         for (let y = bot + 56; y < top - 40; y += 170) {
-            g.fillColor = hex('#262B34');
+            g.fillColor = uiHex('#262B34');
             g.rect(-1.5, y, 3, 100 * k);
             g.fill();
         }
@@ -973,17 +1018,17 @@ export class Battle {
     // 侧边兽面徽记：铁箍横档 + 菱形金框 + 内部双角兽面 + 铆钉
     private drawBeastEmblem(g: Graphics, y: number, M: number, ch: number): void {
         const k = ch / 16;
-        g.fillColor = hex('#2A2E36');
+        g.fillColor = uiHex('#2A2E36');
         g.rect(-M / 2, y - 4, M, 8);
         g.fill();
-        g.fillColor = hex('#0B0C10');
+        g.fillColor = uiHex('#0B0C10');
         g.moveTo(0, y + 56 * k);
         g.lineTo(ch, y + 22 * k);
         g.lineTo(0, y - 12 * k);
         g.lineTo(-ch, y + 22 * k);
         g.close();
         g.fill();
-        g.strokeColor = hex('#B08A44', 235);
+        g.strokeColor = uiHex('#B08A44', 235);
         g.lineWidth = 1.6;
         g.moveTo(0, y + 56 * k);
         g.lineTo(ch, y + 22 * k);
@@ -991,14 +1036,14 @@ export class Battle {
         g.lineTo(-ch, y + 22 * k);
         g.close();
         g.stroke();
-        g.fillColor = hex('#8F6A2E', 200);
+        g.fillColor = uiHex('#8F6A2E', 200);
         g.moveTo(0, y + 40 * k);
         g.lineTo(6.5 * k, y + 22 * k);
         g.lineTo(0, y + 10 * k);
         g.lineTo(-6.5 * k, y + 22 * k);
         g.close();
         g.fill();
-        g.fillColor = hex('#9AA1AE', 200);
+        g.fillColor = uiHex('#9AA1AE', 200);
         g.circle(-7 * k, y, 1.5);
         g.fill();
         g.circle(7 * k, y, 1.5);
@@ -1006,20 +1051,20 @@ export class Battle {
     }
 
     private drawBottomRail(g: Graphics, bw: number, bh: number): void {
-        g.fillColor = hex('#06070A');
+        g.fillColor = uiHex('#06070A');
         g.rect(-bw / 2, -bh / 2, bw, bh);
         g.fill();
-        g.fillColor = hex('#22262E', 255);
+        g.fillColor = uiHex('#22262E', 255);
         g.rect(-bw / 2, -bh * 0.14, bw, bh * 0.32);
         g.fill();
-        g.fillColor = hex('#000000', 210);
+        g.fillColor = uiHex('#000000', 210);
         g.rect(-bw / 2, -bh / 2, bw, bh * 0.12);
         g.fill();
         const lineW = 2;
-        g.fillColor = hex('#A17B36', 240);
+        g.fillColor = uiHex('#A17B36', 240);
         g.rect(-bw / 2, bh / 2 - lineW, bw, lineW);
         g.fill();
-        g.fillColor = hex('#E4C079', 120);
+        g.fillColor = uiHex('#E4C079', 120);
         g.rect(-bw / 2, bh / 2 - lineW - 1, bw, 1);
         g.fill();
         for (let x = -bw / 2 + 70; x < bw / 2 - 30; x += 360) {
@@ -1028,14 +1073,14 @@ export class Battle {
     }
 
     private drawDiamondEmblemH(g: Graphics, x: number, ds: number): void {
-        g.fillColor = hex('#0B0C10');
+        g.fillColor = uiHex('#0B0C10');
         g.moveTo(x, ds);
         g.lineTo(x + ds, 0);
         g.lineTo(x, -ds);
         g.lineTo(x - ds, 0);
         g.close();
         g.fill();
-        g.strokeColor = hex('#B08A44', 235);
+        g.strokeColor = uiHex('#B08A44', 235);
         g.lineWidth = 1.4;
         g.moveTo(x, ds);
         g.lineTo(x + ds, 0);
@@ -1043,14 +1088,14 @@ export class Battle {
         g.lineTo(x - ds, 0);
         g.close();
         g.stroke();
-        g.fillColor = hex('#8F6A2E', 200);
+        g.fillColor = uiHex('#8F6A2E', 200);
         g.moveTo(x, ds * 0.55);
         g.lineTo(x + ds * 0.4, 0);
         g.lineTo(x, -ds * 0.55);
         g.lineTo(x - ds * 0.4, 0);
         g.close();
         g.fill();
-        g.fillColor = hex('#9AA1AE', 200);
+        g.fillColor = uiHex('#9AA1AE', 200);
         g.circle(x - ds * 2.2, 0, 1.6);
         g.fill();
         g.circle(x + ds * 2.2, 0, 1.6);
@@ -1070,7 +1115,10 @@ export class Battle {
     // 难度每 100 级换一套背景：1-100 / 101-200 / …，超出后循环
     private applyBgTheme(): void {
         const lv = Math.max(1, this.difficulty);
-        const idx = Math.floor((lv - 1) / 100) % BG_THEMES.length;
+        const dungeon = this.dungeonDef();
+        const idx = dungeon
+            ? (dungeon.kind === 'pet' ? 2 : dungeon.kind === 'skill' ? 1 : 3)
+            : Math.floor((lv - 1) / 100) % BG_THEMES.length;
         if (idx === this.bgTheme) return;
         this.bgTheme = idx;
         this.bgEmber = BG_THEMES[idx].ember;
@@ -1201,32 +1249,31 @@ export class Battle {
 
     // ===== 初始化一局 =====
     private startRun(): void {
-        // 自动释放诊断：打印战斗实例实际读到的开关值，区分“开关没保存”与“条件没满足”
-        // 自动释放：进战斗时读一次解锁状态；局内每帧仍按到期时间实时判定
-        this.autoCastUnlockedAtStart = isAutoCastUnlocked();
-        console.log(`[auto] battle start unlocked=${this.autoCastUnlockedAtStart} ult=${isAutoCastEnabled('ult')} rage=${isAutoCastEnabled('rage')}`);
+        // 重开一局时重新安排两把武器的首次自动发射
+        this.weaponSkillTimer.ult = WEAPON_FIRST_DELAY_MS.ult;
+        this.weaponSkillTimer.rage = WEAPON_FIRST_DELAY_MS.rage;
         // 固定底线生存：世界即屏幕，人物固定在底部中央，怪物统一从上方刷新
         this.worldW = this.W;
         this.worldH = this.H;
         // 局内成长层：开局三围从 0 开始，全部靠三选一累加
         this.initRunProgression();
-        // 天赋系统已移除：旧存档不再提供免死、开局护盾或额外重抽。
+        // 旧永久升级已移除：不提供免死、开局护盾或额外重抽。
         this.reviveLeft = 0;
         this.shieldUntil = 0;
         this.runRerolls = 0;
-        this.reviveAdUsed = false;        this.skinBonus = GD.aggregateSkinStats(save.skins.unlocked);
+        this.reviveAdUsed = false;
         this.petBuff = this.computePetBuffs();
-        this.runCoins = 0;
-        this.runCoinsEarned = 0;
-        this.runCoinFraction = 0;
+        this.runGoldSpent = 0;
+        this.runGoldFraction = 0;
+        this.runIncomeSaveMs = 0;
         this.runAccountLevel = Math.max(1, Math.min(ACCOUNT_LEVEL_MAX, Math.floor(save.accountLevel) || 1));
-        // 特训只有装在 skillSlots 里才生效（局内升级后可以不装也暂时生效，但新开局从装配槽清零起步）
-        {
-            const equipped = new Set<string>();
-            for (const k of save.skillSlots) if (k) equipped.add(k);
-            for (const def of ACCOUNT_STAT_DEFS) {
-                this.runStatLevels[def.key] = equipped.has(def.key) ? getAccountStatLevel(def.key) : 0;
-            }
+        // 基础特训无条件生效；已研习并装配的技能精通额外增加对应特训等级。
+        for (const def of ACCOUNT_STAT_DEFS) {
+            this.runStatLevels[def.key] = getAccountStatLevel(def.key);
+        }
+        for (const skill of SKILL_DEFS) {
+            if (!save.skillSlots.includes(skill.key)) continue;
+            this.runStatLevels[skill.stat] += getSkillLevel(skill.key);
         }
         // 成就判定事实按局清零
         this.runChestsOpened = 0;
@@ -1236,18 +1283,45 @@ export class Battle {
         this.player.x = this.W / 2;
         this.player.y = GROUND_Y + BATTLE_BOTTOM_LIFT + this.battleStageLift();
         this.playerHP = this.playerMaxHP();
+        this.petCombat.start(save.petSlots);
         this.updateCamera();
         this.playerNode.setPosition(this.player.x, this.player.y, 0);
 
         this.difficulty = this.stageConfig.def.difficulty;
-        // 仅保留成就兑换「开局多一张卡」，旧天赋赠卡不再生效。
+        // 仅保留成就兑换「开局多一张卡」，旧永久升级赠卡不再生效。
         const starterN = save.achvOwned && save.achvOwned['shop_extraCard'] ? 1 : 0;
         this.grantStarterCards(starterN);
         // 技能槽里装配的局内卡开局自带（+1 级，不参与之后的随机抽）
         this.grantEquippedBattleCards();
 
+        this.dungeonBoss = null;
+        this.dungeonEnraged = false;
+        this.dungeonExecution = null;
+        this.dungeonExecutionNextHitAt = 0;
+        this.dungeonNextWalkFxAt = 0;
+        for (const fx of this.dungeonClawFx) if (fx.node.isValid) fx.node.destroy();
+        this.dungeonClawFx = [];
+        this.huntStompUntil = 0;
+        this.huntEnraged = false;
+        this.bossStaggerUntil = 0;
+        this.drumBuffUntil = 0;
+        this.wuBuffUntil = 0;
+        this.ritualCastUntil = 0;
+        this.ritualCastDuration = 3000;
+        this.ritualCastStage = '';
+        this.ritualBellSpawned = false;
+        this.stelePhaseStart = {};
+        this.nestPhases = {};
+        this.sigilPhases = {};
+        this.nestHasteUntil = 0;
+        this.nestHastePct = 0;
+        this.sigilHasteUntil = 0;
+        this.sigilHastePct = 0;
+        this.nestFury = false;
+        this.clearDungeonMechanics();
         this.applyBgTheme();
-        this.startStageWave(0);
+        if (this.isBossDungeon()) this.startBossDungeon();
+        else this.startStageWave(0);
         this.drawRangeRing();
         this.refreshHud(true);
     }
@@ -1257,10 +1331,10 @@ export class Battle {
         return 1 + Math.floor(Math.max(0, timeSec) / DIFF_SECONDS_PER_LEVEL);
     }
 
-    private playerMaxHP(): number {
-        // 局内生命 =（基础 100 + 六项特训生命加成 + 击杀累积）× 局内等级成长 × 宠物血量 buff
+    playerMaxHP(): number {
+        // 局内生命 =（基础 100 + 特训生命 + 成长页生命奖励 + 击杀累积）× 局内等级成长 × 宠物 buff
         const accountHp = accountHpBonus(this.runStatLevels.hp || 0);
-        const base = ACCOUNT_BASE_HP + accountHp + this.maxHPBonus;
+        const base = ACCOUNT_BASE_HP + accountHp + (save.growthHpBonus || 0) + this.maxHPBonus;
         return Math.round(base * this.levelHpMult() * (1 + this.petBuff.hpPct));
     }
 
@@ -1295,15 +1369,11 @@ export class Battle {
         this.runMerit += (dealtDamage / base) * this.meritWeight(this.difficulty);
     }
 
-    // 开局赠卡：从当前可升级卡里随机抽 n 张，各 +1 级，不弹面板
+    // 开局赠卡：从当前可升级卡里随机抽 n 张，各 +1 级，不弹面板。
+    // 这是成就兑换的额外权益，不能排除已装配卡；装配赠送是另一条独立链路。
     private grantStarterCards(n: number): void {
-        const equippedBattle = new Set<string>();
-        for (const k of save.skillSlots) {
-            if (k && GD.CARD_DEFS.find(c => c.key === k)) equippedBattle.add(k);
-        }
         for (let i = 0; i < n; i++) {
-            const pool = GD.CARD_DEFS.filter(c =>
-                !equippedBattle.has(c.key) && this.cardLvOf(c.key) < this.cardMaxOf(c.key));
+            const pool = GD.CARD_DEFS.filter(c => this.cardLvOf(c.key) < this.cardMaxOf(c.key));
             if (pool.length === 0) break;
             const def = pool[Math.floor(Math.random() * pool.length)];
             this.cardLv[def.key] = this.cardLvOf(def.key) + 1;
@@ -1321,28 +1391,69 @@ export class Battle {
         }
     }
 
-    // 能量收益：按怪物最大血量折算，0.75 次幂收敛避免高难度冲到万亿；
-    // 血量 1（难度 1 普通怪）→ 1 点，精英/BOSS 随自身血量自动变多，无需额外倍率
-    private energyGain(maxHp: number): number {
-        return Math.max(1, Math.floor(Math.pow(Math.max(1, maxHp), 0.75)));
+    private isMainStage(): boolean {
+        return !!this.stageConfig && this.stageConfig.dungeon !== true;
     }
 
-    // 同屏小怪上限：起步 4，每 6 档 +1，最高 30
+    // 主线额外血量只做温和压制；N(S) 已同时放大怪物血量与玩家伤害。
+    private stagePressureScale(): number {
+        if (!this.isMainStage()) return 1;
+        const s = Math.max(1, Math.min(100, Math.floor(this.difficulty)));
+        return 1 + 0.01 * (s - 1);
+    }
+
+    // 同一关内随波次小幅提高血量；Boss 不继承这层波次成长。
+    private wavePressureScale(waveIndex = this.stageWaveIndex): number {
+        if (!this.isMainStage()) return 1;
+        const w = Math.max(0, Math.min(99, Math.floor(waveIndex)));
+        return 1 + 0.005 * w;
+    }
+
+    // 同屏小怪上限：主线按 1-100 关分段提升，副本保留原曲线。
     private mobCapForDiff(): number {
         const d = Math.max(1, this.difficulty);
-        return Math.min(30, 4 + Math.floor((d - 1) / 6));
+        if (!this.isMainStage()) return Math.min(30, 4 + Math.floor((d - 1) / 6));
+        const s = Math.min(100, d);
+        let cap: number;
+        if (s <= 10) cap = 8 + (s - 1) * 2 / 9;
+        else if (s <= 30) cap = 10 + (s - 10) * 3 / 20;
+        else if (s <= 60) cap = 13 + (s - 30) * 4 / 30;
+        else if (s <= 90) cap = 17 + (s - 60) * 4 / 30;
+        else cap = 21 + (s - 90) * 3 / 10;
+        return Math.max(1, Math.min(MOB_HARD_CAP, Math.round(cap)));
+    }
+
+    // 每波只有 3–8 只，适当放慢开局节奏；后期逐步缩短，最低 160ms。
+    private stageSpawnInterval(): number {
+        if (!this.isMainStage()) return 320;
+        const s = Math.max(1, Math.min(100, this.difficulty));
+        let interval: number;
+        if (s <= 10) interval = 520 - (s - 1) * 60 / 9;
+        else if (s <= 30) interval = 460 - (s - 10) * 60 / 20;
+        else if (s <= 60) interval = 400 - (s - 30) * 60 / 30;
+        else if (s <= 90) interval = 340 - (s - 60) * 60 / 30;
+        else interval = 280 - (s - 90) * 40 / 10;
+        if (this.stageWaveIndex >= 80) interval *= 0.9;
+        return Math.max(160, Math.round(interval));
+    }
+
+    // 高关卡啃咬间隔由 1200ms 缓慢缩短到 1000ms；副本保持 1200ms。
+    private biteIntervalMs(): number {
+        if (!this.isMainStage()) return BITE_INTERVAL_MS;
+        const s = Math.max(1, Math.min(100, this.difficulty));
+        return Math.round(BITE_INTERVAL_MS - Math.min(200, (s - 1) * 200 / 99));
     }
 
     // 新开局不再做任何养成折算：三围完全靠局内三选一，
     // 续战的三围等级由 applyRunSnapshot 从快照 cards 恢复。
     private initRunProgression(): void {
+        this.clearSkillChests();
         this.cardLv = {};
         this.cardPicks = 0;
+        this.clearLearnedSkills();
         this.itemLv = {};
         this.itemOrder = [];
         this.itemPicks = 0;
-        // 本局倾向流派：每局随机，抽卡时固定 2 张来自该流派
-        this.focusSchool = GD.SCHOOLS[Math.floor(Math.random() * GD.SCHOOLS.length)].key;
     }
 
     private cardLvOf(key: string): number {
@@ -1361,46 +1472,19 @@ export class Battle {
         }).filter(Boolean).join(' · ')}`;
     }
 
-    // 天赋卡池扩容已移除：本命卡不再额外突破原上限。
     private cardMaxOf(key: string): number {
         const def = GD.cardDef(key);
         return def ? def.maxLv : 0;
     }
 
-    // 流派累计投入等级：该流派 3 张卡的等级之和
-    private schoolLv(school: string): number {
-        let n = 0;
-        for (const c of GD.CARD_DEFS) {
-            if (c.school === school) n += this.cardLvOf(c.key);
-        }
-        return n;
-    }
-
-    // 已达阈值的流派名：HUD 只展示这里的结果
-    private doneSchools(): string[] {
-        return GD.SCHOOLS.filter(s => this.schoolLv(s.key) >= GD.SCHOOL_DONE_THRESHOLD)
-            .map(s => s.name);
-    }
-
-    // 旧快照没有倾向字段时，按当前卡等级最高的流派补一个
-    private bestFocusSchool(): GD.School {
-        let best: GD.School = this.focusSchool;
-        let bestLv = 0;
-        for (const s of GD.SCHOOLS) {
-            const lv = this.schoolLv(s.key);
-            if (lv > bestLv) { bestLv = lv; best = s.key; }
-        }
-        return best;
-    }
-
     private drawRangeRing(): void {
         const t = this.clock;
         const pulse = 1 + Math.sin(t / 400) * 0.03;
-        const range = 50 * (1 + this.skinBonus.range) * (1 + this.cardLvOf('range') * 0.08) * K * pulse;
+        const range = 50 * (1 + this.cardLvOf('range') * 0.08) * K * pulse;
         const g = this.rangeG;
         g.clear();
         g.lineWidth = 3;
-        g.strokeColor = hex('#FF6B35', Math.round(255 * (0.25 + Math.sin(t / 400) * 0.1)));
+        g.strokeColor = uiHex('#FF6B35', Math.round(255 * (0.25 + Math.sin(t / 400) * 0.1)));
         const dashes = 28;
         const TAU = Math.PI * 2;
         for (let i = 0; i < dashes; i++) {
@@ -1416,20 +1500,9 @@ export class Battle {
     // ===== 主循环 =====
     update(dt: number): void {
         const dtMs = Math.min(dt * 1000, 50);
+        // 普攻与技能飞行共用战斗时间流速，慢动作时不会出现两种弹体速度。
+        const sdt = dtMs * (this.clock < this.slowMotionUntil ? 0.3 : 1);
         this.realClock += dtMs;
-        // 自动按钮首次提示气泡：停留 3 秒，最后 0.6 秒淡出
-        if (this.autoHintLife > 0) {
-            this.autoHintLife -= dtMs;
-            if (this.autoHintOp) {
-                this.autoHintOp.opacity = this.autoHintLife < 600
-                    ? Math.round(255 * Math.max(0, this.autoHintLife) / 600) : 255;
-            }
-            if (this.autoHintLife <= 0 && this.autoHintNode) {
-                if (this.autoHintNode.isValid) this.autoHintNode.destroy();
-                this.autoHintNode = null;
-                this.autoHintOp = null;
-            }
-        }
         // 技能脉动：圆形头像轻微放大 + 金边光晕渐隐
         if (this.skillPulse > 0) {
             this.skillPulse = Math.max(0, this.skillPulse - dt * 3.2);
@@ -1437,56 +1510,41 @@ export class Battle {
             if (this.avatarNode) this.avatarNode.setScale(1 + k * 0.05, 1 + k * 0.05, 1);
             if (this.avatarGlowOp) this.avatarGlowOp.opacity = Math.round(110 * k);
         }
-        // 本体短闪：大招与狂暴各自计时，取较强的一路，0.18 秒内线性回落
-        if (this.flashUltMs > 0 || this.flashRageMs > 0) {
-            this.flashUltMs = Math.max(0, this.flashUltMs - dtMs);
-            this.flashRageMs = Math.max(0, this.flashRageMs - dtMs);
-            const k = Math.max(this.flashUltMs, this.flashRageMs) / 180;
-            if (this.playerFlashOp) this.playerFlashOp.opacity = Math.round(110 * k);
-        }
         this.updateHpWarn(dtMs);
         this.updateEffects(dtMs);
-        if (this.ended) return;
+        if (this.ended) {
+            // 已生成的宠物技能特效继续短暂淡出，不随战斗结算瞬间消失。
+            this.petCombat.updateVisuals(dtMs);
+            return;
+        }
 
         if (this.paused) return;
 
-        const scale = this.clock < this.slowMotionUntil ? 0.3 : 1;
+        this.updateWaveRewardToasts(dtMs);
+
         // 玩家技能与战斗计时不吃倍速；只有怪物刷新和运动使用 mdt
-        const sdt = dtMs * scale;
         const mdt = sdt * this.speedMult;
         this.clock += sdt;
 
         this.surviveTime += sdt / 1000;
-        // 局内金币只随实际战斗时间产出；暂停、选卡与慢速动作均按 sdt 结算。
-        this.runCoinFraction += sdt / 1000 * (accountCoinsPerSecond(this.runAccountLevel) + this.petBuff.coinPerSec);
-        const mintedCoins = Math.floor(this.runCoinFraction);
-        if (mintedCoins > 0) {
-            this.runCoinFraction -= mintedCoins;
-            this.runCoins += mintedCoins;
-            this.runCoinsEarned += mintedCoins;
-        }
         this.stageElapsed += sdt / 1000;
+        this.accruePassiveGold(sdt);
+        this.updateDungeonBossState();
+        this.updateDungeonMechanics(sdt);
+        if (this.ended) return;
 
         this.updateCamera();
 
-        if (this.rageMode) {
-            this.rageTimeLeft -= sdt;
-            if (this.rageTimeLeft <= 0) {
-                this.rageMode = false;
-                this.rageTimeLeft = 0;
-            }
-        }
-
         this.updateStageSpawning(mdt);
 
-        // 普攻即刀光：按攻速节奏发射一道基础刀光，伤害全部由刀光命中有结算
-        // 攻速 = 铺场「疾斩·刀速」+ 狂暴主动技能 + 宠物攻速 buff
-        const hasteBonus = this.cardLvOf('bladeHaste') * 0.08 + this.itemLvOf('fang') * 0.15
+        // 普攻即刀光：按攻速节奏发射一轮基础刀光，伤害全部由刀光命中结算
+        // 攻速 = 疾斩卡 + 饰品 + 基础特训 + 宠物攻速 buff
+        const hasteBonus = this.cardLvOf('bladeHaste') * 0.08
+            + this.itemLvOf('fang') * 0.15
             + accountHasteBonus(this.runStatLevels.haste || 0)
             + this.petBuff.hastePct
-            + (this.rageMode ? rageHasteBonus(save.matrixLevels.rage.haste || 0) : 0);
-        const rageHaste = this.rageMode ? RAGE_HASTE_MULT : 1;
-        const attackInterval = 360 / ((1 + hasteBonus) * rageHaste);
+            + (this.clock < this.drumBuffUntil ? 0.2 : 0);
+        const attackInterval = 360 / (1 + hasteBonus);
         this.attackTimer += sdt;
         // 空场不积攒攻击次数：最多保留一次待发，避免目标出现时单帧连发
         if (!this.hasVisibleTarget()) this.attackTimer = Math.min(this.attackTimer, attackInterval);
@@ -1496,10 +1554,10 @@ export class Battle {
             if (this.ended) return;
         }
 
-        // 刀波流派已移除：只保留基础普攻刀光
-
         this.updatePendingShots(sdt);
         this.updateBladeWaves(sdt);
+        if (this.ended) return;
+        this.petCombat.update(sdt);
         if (this.ended) return;
         this.updatePickups(sdt);
         if (this.ended) return;
@@ -1508,17 +1566,35 @@ export class Battle {
         // 先结算本帧伤害/清波，再判超时，最后一击优先
         this.checkStageEnd();
         if (this.ended) return;
-        // 自动释放：怪物位置更新后判定，避免对入场保护/视野外目标空放
-        this.updateAutoCast();
+        // 自动连射：怪物位置更新后判定，避免对入场保护/视野外目标空放
+        this.updateAutoCast(sdt);
 
         this.playerNode.setPosition(this.player.x, this.player.y, 0);
         this.drawRangeRing();
         this.refreshHud();
         this.updateHudBreath();
         if (this.ended) return;
-        // 升级三选一：放在所有战斗结算之后弹出，选完立即继续
+        // 升级奖励先落成场内可点击宝箱；点击宝箱后才打开三选一。
+        this.updateSkillChests(sdt);
         this.maybeShowCardChoice();
 
+    }
+
+    // 等级每秒产出永久军资；只在未暂停、未结束的真实战斗时间内累计。
+    private accruePassiveGold(dtMs: number): void {
+        this.runGoldFraction += dtMs / 1000 * accountCoinsPerSecond(this.runAccountLevel)
+            * (1 + this.petBuff.goldPct);
+        const earned = Math.floor(this.runGoldFraction);
+        if (earned > 0) {
+            this.runGoldFraction -= earned;
+            save.totalGold += earned;
+            save.lifetimeGold += earned;
+        }
+        this.runIncomeSaveMs += dtMs;
+        if (this.runIncomeSaveMs >= 5000) {
+            this.runIncomeSaveMs = 0;
+            persist();
+        }
     }
 
     // ===== 关卡固定波次 =====
@@ -1526,13 +1602,113 @@ export class Battle {
         if (wave < 10 || wave % 10 !== 0 || this.claimedWaveChests.has(wave)) return;
         this.claimedWaveChests.add(wave);
         const reward = rollStageWaveChest(wave);
-        const text = reward.kind === 'treasure'
-            ? `财宝 +${reward.amount}`
-            : `皮肤碎片 +${reward.amount}`;
-        this.spawnFloat(`第 ${wave} 波宝箱 · ${text}`, this.W / 2, this.H * 0.60,
-            reward.kind === 'treasure' ? '#79BFE4' : '#E0C58D',
-            1.5, 1800);
+        this.showWaveRewardToast(wave, reward);
         persist();
+    }
+
+    private showWaveRewardToast(wave: number, reward: StageWaveChestReward): void {
+        if (!this.waveRewardLayer || !this.waveRewardLayer.isValid) {
+            this.waveRewardLayer = mkNode(this.hud, 'WaveRewardToasts', 0, 0, this.W, this.H);
+        }
+        const layer = this.waveRewardLayer;
+        const panelW = Math.min(470, this.W - 96);
+        const panelH = 104;
+        const slot = Math.min(2, this.waveRewardToasts.length);
+        const baseY = this.H * 0.31 - slot * (panelH + 12);
+        const rewardName = reward.kind === 'treasure' ? '财宝' : '战魂';
+        const accent = reward.kind === 'treasure' ? '#8ED8F2' : '#D8B6FF';
+        const node = mkNode(layer, `WaveReward_${wave}`, 0, baseY, panelW, panelH);
+        setOpacity(node, 0);
+        mkCard(node, 0, 0, panelW, panelH, {
+            fill: '#15120F', topFill: '#302719', bottomFill: '#0B0A08',
+            stroke: '#8A7044', strokeWidth: 1.5, radius: 12,
+            glow: '#E7BD68', glowAlpha: 42, shadow: false,
+        });
+        // 左侧宝箱与柔光只做点缀，不遮挡右侧奖励信息。
+        const glow = mkNode(node, 'RewardGlow', -panelW / 2 + 66, 2, 100, 100);
+        const gg = glow.addComponent(Graphics);
+        gg.fillColor = uiHex('#FFD77A', 24);
+        gg.circle(0, 0, 43);
+        gg.fill();
+        gg.lineWidth = 1.5;
+        gg.strokeColor = uiHex('#FFE4A6', 90);
+        gg.circle(0, 0, 36);
+        gg.stroke();
+        const art = mkNode(node, 'RewardChest', -panelW / 2 + 66, 3, 76, 66);
+        const chestSf = this.sf('mainicon/chest');
+        if (chestSf) {
+            const w = 70;
+            const h = chestSf.rect.width > 0 ? w * chestSf.rect.height / chestSf.rect.width : 53;
+            mkSprite(art, chestSf, 0, 0, w, h);
+        } else {
+            mkSigil(art, 'crown', 0, 0, 42, '#FFD77A', 245);
+        }
+        const textX = -panelW / 2 + 130;
+        const titleW = panelW - 150;
+        mkLabel(node, `第 ${wave} 波 · 通关宝箱`, 17, '#D6C5A5',
+            textX + titleW / 2, 27, titleW, 26, { align: 'left', bold: true, wrap: false });
+        const iconX = textX + 17;
+        const iconSf = this.sf(reward.kind === 'treasure'
+            ? 'mainicon/treasure' : 'mainicon/soul');
+        if (iconSf) {
+            const w = reward.kind === 'treasure' ? 25 : 24;
+            const h = reward.kind === 'treasure' ? 34 : 30;
+            mkSprite(node, iconSf, iconX, -13, w, h);
+        } else {
+            mkSigil(node, reward.kind === 'treasure' ? 'gem' : 'soul',
+                iconX, -13, 27, accent, 255);
+        }
+        const amountW = panelW - 196;
+        const amountLabel = mkLabel(node, `${rewardName} +0`, 25, accent,
+            textX + 42 + amountW / 2, -13, amountW, 38,
+            { align: 'left', bold: true, wrap: false });
+        amountLabel.overflow = Label.Overflow.SHRINK;
+        const toast: WaveRewardToast = {
+            node, art, glow, amountLabel, amount: reward.amount, rewardName,
+            age: 0, duration: 2350, baseY,
+        };
+        this.waveRewardToasts.push(toast);
+        // 新提示始终在最上层；最多保留三条，更早的提示先结束。
+        node.setSiblingIndex(layer.children.length - 1);
+        while (this.waveRewardToasts.length > 3) {
+            const oldest = this.waveRewardToasts.shift()!;
+            if (oldest.node.isValid) oldest.node.destroy();
+        }
+        audioMgr.play('upgrade', 0.32, 500);
+    }
+
+    private updateWaveRewardToasts(dtMs: number): void {
+        if (this.waveRewardToasts.length === 0) return;
+        for (let i = this.waveRewardToasts.length - 1; i >= 0; i--) {
+            const t = this.waveRewardToasts[i];
+            t.age += dtMs;
+            const enter = Math.min(1, t.age / 280);
+            const easeOut = 1 - Math.pow(1 - enter, 3);
+            const exit = Math.max(0, (t.age - (t.duration - 420)) / 420);
+            const alpha = enter * (1 - exit * exit);
+            const scale = 0.88 + easeOut * 0.12 + Math.sin(Math.min(1, t.age / 420) * Math.PI) * 0.025;
+            t.node.setScale(scale, scale, 1);
+            t.node.setPosition(0, t.baseY + (1 - easeOut) * 18 + exit * 12, 0);
+            setOpacity(t.node, Math.round(255 * Math.max(0, Math.min(1, alpha))));
+            const chestP = Math.min(1, t.age / 420);
+            t.art.angle = Math.sin(chestP * Math.PI * 2) * (1 - chestP) * 5;
+            const glowP = Math.min(1, t.age / 620);
+            t.glow.setScale(0.82 + glowP * 0.32, 0.82 + glowP * 0.32, 1);
+            setOpacity(t.glow, Math.round(170 * (1 - glowP)));
+            const countP = Math.min(1, Math.max(0, (t.age - 260) / 480));
+            const countEase = 1 - Math.pow(1 - countP, 3);
+            const shown = Math.max(0, Math.round(t.amount * countEase));
+            t.amountLabel.string = `${t.rewardName} +${shown}`;
+            if (t.age >= t.duration) {
+                if (t.node.isValid) t.node.destroy();
+                this.waveRewardToasts.splice(i, 1);
+            }
+        }
+        // 删除后让剩余提示平滑回到上方槽位，避免留下空档。
+        this.waveRewardToasts.forEach((t, index) => {
+            const targetY = this.H * 0.31 - index * 116;
+            t.baseY += (targetY - t.baseY) * Math.min(1, dtMs / 120);
+        });
     }
 
     private startStageWave(index: number): void {
@@ -1540,15 +1716,54 @@ export class Battle {
         if (!def || index < 0 || index >= def.waves.length) return;
         this.stageWaveIndex = index;
         this.stagePending = def.waves[index];
-        this.stageSpawnTimer = 320;
+        this.stageSpawnTimer = this.stageSpawnInterval();
         this.stageBossSpawned = false;
+        this.stageEliteSpawned = false;
+        // 波次专属机关不跨波保留
+        this.clearWaveMechanics();
+        const dungeon = this.dungeonDef();
+        if (dungeon?.key === 'pet_1' && index >= 1) {
+            this.spawnDungeonMechanic('gate', index);
+            this.spawnFloat('断闸升起 · 点击落下可重创兽群',
+                this.W / 2, this.H * 0.58, '#FFD36B', 1.2, 1500);
+        } else if (dungeon?.key === 'pet_2' && (index === 1 || index >= 3)) {
+            this.spawnDungeonMechanic('crystal', index);
+            this.spawnFloat('寒晶浮现 · 点击减缓兽群',
+                this.W / 2, this.H * 0.58, '#BDEBFF', 1.2, 1500);
+        } else if (dungeon?.key === 'pet_3' && (index === 1 || index === 3)) {
+            this.spawnDungeonMechanic('drum', index);
+            this.spawnFloat('兽王战鼓出现 · 点击提升攻速',
+                this.W / 2, this.H * 0.58, '#FFD36B', 1.2, 1500);
+        } else if (dungeon?.key === 'skill_1' && index === 1) {
+            this.spawnDungeonMechanic('swordTomb', index);
+            this.spawnFloat('剑冢残影出现 · 点击重置技能冷却',
+                this.W / 2, this.H * 0.58, '#A9E2BC', 1.2, 1500);
+        } else if (dungeon?.key === 'skill_3' && (index === 2 || index === 4)) {
+            this.spawnDungeonMechanic('stele', index);
+            this.spawnFloat('禁武碑出现 · 击碎获得武道领悟',
+                this.W / 2, this.H * 0.58, '#D9C8FF', 1.2, 1500);
+        }
         this.spawnFloat(`第 ${index + 1} / ${def.waves.length} 波`, this.W / 2, this.H * 0.68,
             '#FFD36B', 1.4, 1000);
+    }
+
+    // 固定波次编队：按上阵顺序取怪物类型；未配置时沿用原随机出怪
+    private stageWaveMonsterKind(waveIndex: number): string {
+        const def = this.stageConfig?.def;
+        const fixed = (def as GD.DungeonDef | undefined)?.fixedWaves?.[waveIndex];
+        if (def && fixed && fixed.length > 0) {
+            const total = def.waves[waveIndex] || fixed.length;
+            const spawned = Math.max(0, Math.min(fixed.length - 1, total - this.stagePending));
+            return fixed[spawned] || 'normal';
+        }
+        return this.chooseMonsterKind(waveIndex);
     }
 
     private updateStageSpawning(dtMs: number): void {
         const def = this.stageConfig?.def;
         if (!def) return;
+        // BOSS 副本只有开场的一只超级 BOSS，不刷任何小怪或额外首领。
+        if (this.isBossDungeon()) return;
         if (this.stageIntermission > 0) {
             this.stageIntermission -= dtMs;
             if (this.stageIntermission > 0) return;
@@ -1556,21 +1771,47 @@ export class Battle {
             this.startStageWave(this.stageWaveIndex + 1);
         }
 
-        const interval = 320;
+        const interval = this.stageSpawnInterval();
         const mobCap = Math.min(MOB_HARD_CAP, this.mobCapForDiff());
         this.stageSpawnTimer += dtMs;
         let burst = 0;
         while (this.stagePending > 0 && this.stageSpawnTimer >= interval
             && this.monsters.length < mobCap && burst < 3) {
             this.stageSpawnTimer -= interval;
-            if (!this.spawnMonster(this.chooseMonsterKind(this.stageWaveIndex))) break;
+            if (!this.spawnMonster(this.stageWaveMonsterKind(this.stageWaveIndex))) break;
             this.stagePending--;
             burst++;
         }
         if (this.stageSpawnTimer > interval) this.stageSpawnTimer = interval;
 
+        // 第 20/40/60/80 波普通怪清空后追加一只精英；第 100 波只保留关底 Boss。
+        const waveNumber = this.stageWaveIndex + 1;
+        const waveCleared = this.stagePending === 0 && this.monsters.length === 0;
+        if (this.isMainStage() && waveCleared
+            && !this.stageEliteSpawned && waveNumber < 100 && waveNumber % 20 === 0) {
+            this.stageEliteSpawned = this.spawnMonster('normal', undefined, 'elite');
+        }
+        // 技能副本：第 2、4 波清场后各追加一名精英教官，击杀后再进入下一波。
+        if (this.isSkillDungeon() && waveCleared
+            && !this.stageEliteSpawned && waveNumber < def.waves.length && waveNumber % 2 === 0) {
+            this.stageEliteSpawned = this.spawnMonster('normal', undefined, 'elite');
+            if (this.stageEliteSpawned) {
+                this.spawnFloat('精英教官出现', this.W / 2, this.H * 0.64,
+                    '#A9E2BC', 1.4, 1300);
+                // 精英试炼场：精英出现的波次刷新试炼钟
+                if (this.dungeonDef()?.key === 'skill_2') {
+                    this.spawnDungeonMechanic('bell', this.stageWaveIndex);
+                    this.spawnFloat('试炼钟出现 · 点击可使精英破势',
+                        this.W / 2, this.H * 0.56, '#FFD36B', 1.2, 1500);
+                }
+            }
+        }
+
         const last = this.stageWaveIndex === def.waves.length - 1;
-        if (last && this.stagePending === 0 && !this.stageBossSpawned) {
+        // 技能副本必须先清完本波小怪与追加精英，再召唤守关 BOSS。
+        const bossReady = !this.isSkillDungeon()
+            || (this.stagePending === 0 && this.monsters.length === 0);
+        if (last && bossReady && !this.stageBossSpawned) {
             this.stageBossSpawned = true;
             if (def.bossKey) {
                 const codex = GD.BOSS_CODEX.find(x => x.key === def.bossKey);
@@ -1578,12 +1819,32 @@ export class Battle {
             } else {
                 this.spawnBoss('elite');
             }
+            if (this.isSkillDungeon()) {
+                this.spawnFloat('守关宗师现身', this.W / 2, this.H * 0.64,
+                    '#A9E2BC', 1.6, 1600);
+            }
+            // 首领登场即视为本波结束：未使用的本波机关消失，不能囤到首领战
+            this.clearWaveMechanics();
+            // 残影演武场：首领登场时刷新第二个剑冢；兽王围场：首领登场刷新一次战鼓
+            if (this.dungeonDef()?.key === 'skill_1') {
+                this.spawnDungeonMechanic('swordTomb', -1);
+            } else if (this.dungeonDef()?.key === 'pet_3') {
+                this.spawnDungeonMechanic('drum', -1);
+                this.spawnFloat('兽王战鼓出现 · 点击提升攻速',
+                    this.W / 2, this.H * 0.58, '#FFD36B', 1.2, 1500);
+            }
         }
     }
 
     private checkStageEnd(): void {
         const def = this.stageConfig?.def;
         if (!def || this.ended) return;
+        if (this.isBossDungeon()) {
+            // 击杀由 BOSS 死亡回调立即通关；这里只兜底处理异常移除。
+            if (this.stageBossSpawned && this.bosses.length === 0) this.endStage(true, 'boss');
+            // BOSS 副本没有超时失败：5 分钟后进入狂暴，而不是按 durationSec 结算。
+            return;
+        }
         const last = this.stageWaveIndex === def.waves.length - 1;
         const waveClear = this.stagePending === 0 && this.monsters.length === 0 && this.bosses.length === 0
             && (!last || this.stageBossSpawned);
@@ -1593,7 +1854,12 @@ export class Battle {
                 this.endStage(true, 'clear');
                 return;
             }
-            if (this.stageIntermission <= 0) this.stageIntermission = 1500;
+            // 本波结束后未使用的断闸/剑冢随之消失
+            this.clearWaveMechanics(this.stageWaveIndex);
+            if (this.stageIntermission <= 0) {
+                const waveNumber = this.stageWaveIndex + 1;
+                this.stageIntermission = this.isMainStage() && waveNumber % 10 === 0 ? 2000 : 1500;
+            }
         }
         if (this.stageElapsed >= def.durationSec) this.endStage(false, 'timeout');
     }
@@ -1606,12 +1872,34 @@ export class Battle {
             + (last && !this.stageBossSpawned ? 1 : 0);
     }
 
+    private stageTitle(): string {
+        const cfg = this.stageConfig;
+        if (!cfg) return '';
+        if (cfg.dungeon) {
+            const dungeon = cfg.def as GD.DungeonDef;
+            return `${GD.dungeonKindName(dungeon.kind).replace('副本', '')} ${dungeon.tier} 阶`;
+        }
+        return `第 ${cfg.def.id} 关`;
+    }
+
+    private dungeonDef(): GD.DungeonDef | null {
+        return this.stageConfig?.dungeon ? this.stageConfig.def as GD.DungeonDef : null;
+    }
+
+    private isBossDungeon(): boolean {
+        return this.dungeonDef()?.kind === 'boss';
+    }
+
+    private isSkillDungeon(): boolean {
+        return this.dungeonDef()?.kind === 'skill';
+    }
+
     private updateCamera(): void {
         // 生存模式镜头固定，世界坐标直接对应屏幕坐标；shake 映射为震屏像素偏移
         this.cam.x = this.W / 2;
         this.cam.y = this.H / 2;
         // 狂暴不再主动提供震屏；此处仅保留原有受击/首领等事件的震屏强度
-        const amp = this.shake * (this.fxPulses.length > 0 ? 6 : 3);
+        const amp = this.shake * (this.bladeWaves.length > 0 ? 6 : 3);
         const ox = amp > 0 ? (Math.random() * 2 - 1) * amp : 0;
         const oy = amp > 0 ? (Math.random() * 2 - 1) * amp : 0;
         this.world.setPosition(-this.cam.x + ox, -this.cam.y + oy, 0);
@@ -1620,25 +1908,36 @@ export class Battle {
     }
 
     // ===== 波次 / 刷怪 =====
-    private monsterHpForKind(kind: string): number {
+    private monsterHpForKind(kind: string, applyStageCurve = false): number {
         const t = GD.MONSTER_TYPES[kind] || GD.MONSTER_TYPES.normal;
-        // 只按难度指数成长，与玩家觉醒血量无关
-        const baseHp = this.diffScale();
+        // N(S) 与玩家伤害共用；主线额外叠加关卡压制和当前波次成长。
+        const stageCurve = applyStageCurve ? this.stagePressureScale() * this.wavePressureScale() : 1;
+        const baseHp = this.diffScale() * stageCurve;
         return kind === 'tank' ? Math.max(2, Math.ceil(baseHp * t.hp)) : Math.max(1, Math.floor(baseHp * t.hp));
     }
 
     private chooseMonsterKind(waveIndex = Math.floor(this.surviveTime / 20)): string {
         const roll = Math.random();
+        const fastUnlocked = !this.isMainStage()
+            || this.difficulty >= GD.MONSTER_TYPES.fast.minDiff;
+        const tankUnlocked = !this.isMainStage()
+            || this.difficulty >= GD.MONSTER_TYPES.tank.minDiff;
         switch (waveIndex % GD.WAVE_NAMES.length) {
-            case 1: return roll < 0.65 ? 'fast' : 'normal';
-            case 2: return roll < 0.45 ? 'tank' : 'normal';
-            case 3: return roll < 0.35 ? 'fast' : (roll < 0.6 ? 'tank' : 'normal');
+            case 1: return fastUnlocked && roll < 0.65 ? 'fast' : 'normal';
+            case 2: return tankUnlocked && roll < 0.45 ? 'tank' : 'normal';
+            case 3:
+                if (fastUnlocked && roll < 0.35) return 'fast';
+                return tankUnlocked && roll < 0.6 ? 'tank' : 'normal';
             default: return 'normal';
         }
     }
 
     // 按本局累计击杀解锁档位，再按权重抽档、抽套；仅取 down 行切图
-    private pickMobSet(kind: string): { setId: string; tier: string } {
+    private pickMobSet(kind: string, forceTier?: string): { setId: string; tier: string } {
+        if (forceTier && MOB_TIER_SETS[forceTier]) {
+            const pool = MOB_TIER_SETS[forceTier];
+            return { setId: pool[Math.floor(Math.random() * pool.length)], tier: forceTier };
+        }
         const unlocked = ['normal'];
         if (this.runRawKills >= MOB_TIER_KILLS.elite) unlocked.push('elite');
         if (this.runRawKills >= MOB_TIER_KILLS.boss) unlocked.push('boss');
@@ -1703,7 +2002,7 @@ export class Battle {
     }
 
     // 生存模式：怪物只从视野上缘进入，不在屏幕外提前生成
-    private spawnMonster(kind = this.chooseMonsterKind(), atY?: number): boolean {
+    private spawnMonster(kind = this.chooseMonsterKind(), atY?: number, forceTier?: string, atX?: number): boolean {
         if (this.monsters.length >= MOB_HARD_CAP) return false;
         if (!GD.MONSTER_TYPES[kind]) kind = 'normal';
         const type = GD.MONSTER_TYPES[kind];
@@ -1713,18 +2012,20 @@ export class Battle {
             : this.H + 60 * K + Math.random() * 40 * K;
 
         // 按击杀档位选一套行走图；仅有行走帧，初始取朝下第 0 帧
-        const art = this.pickMobSet(kind);
+        const art = this.pickMobSet(kind, forceTier);
         // 行为只分配给普通档普通怪；精英/大BOSS/超级BOSS 保持原样
         const behavior = (kind === 'normal' && art.tier === 'normal') ? this.pickMobBehavior() : null;
         const size = 96 * 0.78 * K * type.scale * (behavior ? MOB_BEHAVIOR_SCALE[behavior] : 1);
         // 出生点直接钳在通道内，从最外侧出生也碰不到边框
-        const x = this.clampToLane(Math.random() * this.W, size);
+        const x = atX !== undefined
+            ? this.clampToLane(atX, size)
+            : this.clampToLane(Math.random() * this.W, size);
         const frames = this.mobFrames[art.setId] || [];
         // 血量按档位几何倍率放大；移速沿用怪种基础值，不随档位放大
-        const hp = Math.max(1, Math.ceil(this.monsterHpForKind(kind) * (MOB_TIER_HP[art.tier] || 1)));
+        const hp = Math.max(1, Math.ceil(this.monsterHpForKind(kind, true) * (MOB_TIER_HP[art.tier] || 1)));
         const artSize = size * MOB_ART_SCALE * MOB_TIER_SCALE[art.tier];
         const darkIndex = this.pickDarkMobIndex(kind, art.tier, behavior, art.setId);
-        const darkFrame = this.darkFrames[darkIndex] || null;
+        const darkFrame = DARK_MOB_ART_ENABLED ? (this.darkFrames[darkIndex] || null) : null;
         const frame = darkFrame || frames[0] || this.gruntFrames[8] || null;
         const oldW = artSize;
         const oldH = artSize;
@@ -1770,6 +2071,7 @@ export class Battle {
             slowUntil: 0, frostAt: 0, ultSlowUntil: 0, ultSlowRatio: 0,
             behavior, state: 'walk', stateUntil: 0, fireAt: 0, biteAt: 0, splitChild: false,
             spawning: true, spawnAt: this.clock, spawnGuard: this.spawnGuardFor(art.tier),
+            stunUntil: 0, vulnUntil: 0,
         };
         this.monsters.push(m);
         // 出生位置同样夹在栅栏线上方、顶部出生缓冲之内
@@ -1851,7 +2153,7 @@ export class Battle {
         }
     }
 
-    private spawnBoss(tier: BossTier = 'elite', bossKey?: string): void {
+    private spawnBoss(tier: BossTier = 'elite', bossKey?: string): Boss | null {
         const d = Math.max(1, this.difficulty);
         const fixedCodex = bossKey ? GD.BOSS_CODEX.find(x => x.key === bossKey) : undefined;
         if (fixedCodex) tier = fixedCodex.tier;
@@ -1882,8 +2184,10 @@ export class Battle {
         // 三种首领都在屏幕上方视野之外生成，再走进画面
         const y = this.H + (120 + (tier === 'super' ? 80 : tier === 'big' ? 40 : 0)) * K;
 
-        // 血量：以小怪血量为基数做几何倍增
-        const hp = Math.ceil(this.monsterHpForKind('normal') * hpMult);
+        // 血量：以小怪血量为基数做几何倍增；第 100 关关底 Boss 额外 3 倍血量。
+        const finalBossHpMult = this.isMainStage() && d === 100 ? 3 : 1;
+        const hp = Math.ceil(this.monsterHpForKind('normal') * hpMult
+            * this.stagePressureScale() * finalBossHpMult);
         const node = mkNode(this.bossLayer, 'Boss');
         // 原版精英 260 宽 × 260*320/338 高（390px 画布）
         const dw = 260 * K * scale;
@@ -1891,7 +2195,9 @@ export class Battle {
         const codexForKey = fixedCodex || GD.BOSS_CODEX.find(x => x.tier === tier && x.eliteKey === type.key);
         let darkIndex = codexForKey ? GD.BOSS_DARK_ART[codexForKey.key] : undefined;
         if (tier === 'super' && !fixedCodex && d >= 200) darkIndex = 9;
-        const darkFrame = darkIndex !== undefined ? (this.darkFrames[darkIndex] || null) : null;
+        const darkFrame = DARK_MOB_ART_ENABLED && darkIndex !== undefined
+            ? (this.darkFrames[darkIndex] || null)
+            : null;
         // 保持原 BOSS 的体量级别，再按每张立绘的实际宽高比展开；不改逻辑碰撞 size。
         const artHeight = darkFrame ? dh * 1.06 : dh;
         const artWidth = darkFrame ? artHeight * darkFrame.rect.width / darkFrame.rect.height : dw;
@@ -1918,7 +2224,7 @@ export class Battle {
             ag.stroke();
         }
 
-        // 优先使用暗黑单帧立绘；缺失时保留原首领/小怪图集回退。
+        // 暗黑立绘开关关闭时保留原首领/小怪图集；当前原版精英帧缺失则走 BOSS_TEMP_ART。
         let frames = darkFrame ? [darkFrame] : (this.eliteFrames[type.key] || []);
         let tempArt = false;
         const codex = codexForKey;
@@ -1944,7 +2250,7 @@ export class Battle {
 
         // 血条：尺寸随级别放大，位置贴近头顶上方；不越过战斗区顶部
         const barY = this.bossBarOffset(dw, artHeight, !!darkFrame);
-        const bar = mkNode(this.barLayer, 'BBar', x, Math.min(y + barY, this.ceilingY() - 40), barW + 16 * K, barH + 16 * K);
+        const bar = mkNode(this.barLayer, 'BBar', x, Math.min(y + barY, this.bossBarCapY()), barW + 16 * K, barH + 16 * K);
         mkRect(bar, '#060608', 0, 0, barW + 16 * K, barH + 16 * K, 199);
         mkRect(bar, '#333333', 0, 0, barW, barH, 255);
         const barFill = mkNode(bar, 'Fill', 0, 0, barW, barH).addComponent(Graphics);
@@ -1969,8 +2275,11 @@ export class Battle {
             bar, barFill, barLabel, barW, barH,
             slowUntil: 0, frostAt: 0, ultSlowUntil: 0, ultSlowRatio: 0, biteAt: 0,
             spawning: true, spawnAt: this.clock, spawnGuard: SPAWN_GUARD_ELITE_MS,
+            phases: new Set<string>(), vulnUntil: 0,
         };
         this.bosses.push(b);
+        // 非 BOSS 类副本（宠物/技能）只有一只守关首领，记下来供阶段机制读取
+        if (this.dungeonDef() && !this.isBossDungeon()) this.dungeonBoss = b;
         this.redrawBossBar(b);
         node.setPosition(x, Math.min(this.ceilingY(), y), 0);
         // 首领入场淡入；非普通档统一 800ms 保护
@@ -1979,6 +2288,1046 @@ export class Battle {
         this.spawnFloat(`${prefix} ${bossName} 出现`, x, Math.min(this.ceilingY(), y) - dw * 0.5,
             labelColor, 1.4, 1500);
         this.shake = Math.max(this.shake, tier === 'super' ? 2.2 : tier === 'big' ? 1.6 : 1.1);
+        return b;
+    }
+
+    // BOSS 副本：只有一只超级 BOSS，开场停在上方；5 分钟后才开始追踪。
+    private startBossDungeon(): void {
+        const def = this.dungeonDef();
+        if (!def) return;
+        this.stageWaveIndex = 0;
+        this.stagePending = 0;
+        this.stageSpawnTimer = 0;
+        this.stageBossSpawned = true;
+        this.stageIntermission = 0;
+        const b = this.spawnBoss('super', def.bossKey || 'super_lastember');
+        if (!b) return;
+        const hpMult = [18, 28, 42][Math.max(0, Math.min(2, def.tier - 1))];
+        b.maxHp = Math.ceil(b.maxHp * hpMult);
+        b.hp = b.maxHp;
+        b.speed = 1.25;
+        b.x = this.W / 2;
+        const stopY = this.fenceStopY(b.footDrop);
+        const preferredY = Math.max(stopY + 160 * K, this.H * 0.60);
+        b.y = Math.max(stopY + 20, Math.min(this.ceilingY() - 150, preferredY));
+        b.node.setPosition(b.x, b.y, 0);
+        b.bar.setPosition(b.x, Math.min(b.y + this.bossBarOffset(b.size, b.artHeight, b.staticArt),
+            this.bossBarCapY()), 0);
+        // BOSS 副本使用屏幕顶部专属血条，隐藏头顶小血条避免重复
+        b.bar.active = false;
+        this.dungeonBoss = b;
+        this.redrawBossBar(b);
+        this.spawnFloat('5 分钟内击破 BOSS，否则它将狂暴逼近', this.W / 2, this.H * 0.66,
+            '#F0C674', 1.8, 2200);
+        // 首领猎场教学样板：开场装填 1 发弩炮
+        if (def.key === 'boss_1') {
+            this.spawnDungeonMechanic('ballista', -1, 1);
+            this.spawnFloat('点击猎场弩炮 · 每发造成 4% 最大生命伤害',
+                this.W / 2, this.H * 0.57, '#FFD36B', 1.15, 2200);
+        }
+    }
+
+    private updateDungeonBossState(): void {
+        this.updateDungeonBossPhases();
+        if (!this.dungeonEnraged && this.stageElapsed >= Battle.DUNGEON_BOSS_ENRAGE_SEC) {
+            this.dungeonEnraged = true;
+            // 真正狂暴后停止一切蓄力机关，避免与逼近处决叠加
+            this.huntStompUntil = 0;
+            this.ritualCastUntil = 0;
+            this.clearDungeonDanger();
+            // 狂暴瞬间立即结算/清空未完成的卵囊与符印事件
+            this.settleAllNestOnEnrage();
+            this.settleAllSigilOnEnrage();
+            const b = this.dungeonBoss;
+            if (b && b.hp > 0) {
+                b.slowUntil = 0;
+                b.ultSlowUntil = 0;
+                this.spawnFloat('狂暴！BOSS 正在向你走来', this.W / 2, this.H * 0.64,
+                    '#FF6B52', 2.2, 2400);
+                this.spawnShock(b.x, b.y, 420, '#FF4433', 900);
+                this.spawnShock(b.x, b.y, 250, '#FFD08A', 620);
+                this.spawnBossClaw(b.x, b.y + 40, -Math.PI / 2, 1.25, true);
+                audioMgr.play('ult', 0.72, 500);
+                audioMgr.play('kill', 0.5, 500);
+                this.dungeonNextWalkFxAt = this.clock + 1800;
+                this.shake = Math.max(this.shake, 2.4);
+            }
+        }
+    }
+
+    // ===== 九个副本：首领阶段（70/40、50/25、60/30、80/50/25 等）=====
+    private updateDungeonBossPhases(): void {
+        const def = this.dungeonDef();
+        if (!def) return;
+        const key = def.key;
+        if (!/^(pet|skill|boss)_[123]$/.test(key)) return;
+        const b = this.dungeonBoss;
+        // 兽王围场：重甲亲卫存活时维持金色减伤光环
+        if (key === 'pet_3') this.updateGuardAura(b && b.hp > 0 ? b : null);
+        if (!b || b.hp <= 0) return;
+        const ratio = b.hp / Math.max(1, b.maxHp);
+        const hitPhase = (name: string, threshold: number): boolean => {
+            if (b.phases.has(name) || ratio > threshold) return false;
+            b.phases.add(name);
+            return true;
+        };
+        if (key === 'pet_1') {
+            // 70%：放开猎犬；40%：督军狂暴（攻速提升由 dungeonBossBiteInterval 读取）
+            if (hitPhase('p70', 0.70)) {
+                this.spawnFloat('督军放开了猎犬！', b.x, b.y + 120, '#FFB36B', 1.7, 1700);
+                this.spawnShock(b.x, b.y, 280, '#FF9A4D', 620);
+                this.summonDungeonMinion('fast', 'hound', 3, b);
+            }
+            if (hitPhase('p40', 0.40)) {
+                this.spawnFloat('典狱长狂暴 · 攻速提升！', b.x, b.y + 120, '#FF6B52', 1.7, 1700);
+                this.spawnShock(b.x, b.y, 340, '#FF4B3E', 720);
+                this.shake = Math.max(this.shake, 1.8);
+                audioMgr.play('ult', 0.55, 300);
+            }
+        } else if (key === 'pet_2') {
+            // 70%：放狗并获得猎犬协同攻速；40%：孤注一掷，猎犬与首领一起提速
+            if (hitPhase('p70', 0.70)) {
+                this.spawnFloat('霜牙驯兽师放出了霜牙猎犬！', b.x, b.y + 120, '#A9DFFF', 1.7, 1700);
+                this.spawnShock(b.x, b.y, 280, '#8FD4FF', 620);
+                this.summonDungeonMinion('fast', 'hound', 3, b);
+            }
+            if (hitPhase('p40', 0.40)) {
+                for (const m of this.monsters) if (m.tag === 'hound' && m.hp > 0) m.speed *= 1.2;
+                this.spawnFloat('孤注一掷 · 猎犬与首领提速！', b.x, b.y + 120, '#FF8A6B', 1.7, 1700);
+                this.spawnShock(b.x, b.y, 340, '#FF6B52', 720);
+                this.shake = Math.max(this.shake, 1.8);
+                audioMgr.play('ult', 0.55, 300);
+            }
+        } else if (key === 'pet_3') {
+            // 70%：亲卫列阵；40%：冲锋号令，首领攻速与全体移速提升
+            if (hitPhase('p70', 0.70)) {
+                this.spawnFloat('兽王亲卫列阵 · 击破亲卫解除首领减伤！', b.x, b.y + 120, '#FFD36B', 1.7, 1900);
+                this.spawnShock(b.x, b.y, 300, '#FFB347', 660);
+                this.summonDungeonMinion('tank', 'guard', 2, b);
+                this.summonDungeonMinion('fast', 'hunter', 3, b);
+            }
+            if (hitPhase('p40', 0.40)) {
+                for (const m of this.monsters) if (m.hp > 0) m.speed *= 1.15;
+                this.spawnFloat('兽王冲锋号令 · 首领攻速与全体移速提升！', b.x, b.y + 120, '#FF6B52', 1.7, 1900);
+                this.spawnShock(b.x, b.y, 360, '#FF4B3E', 760);
+                this.shake = Math.max(this.shake, 2);
+                audioMgr.play('ult', 0.55, 320);
+            }
+        } else if (key === 'skill_1') {
+            // 70%：召唤第一个残影；40%：第二个残影 + 教官攻速提升
+            if (hitPhase('p70', 0.70)) {
+                this.spawnFloat('幽影教官召唤演武残影！', b.x, b.y + 120, '#A9E2BC', 1.7, 1700);
+                this.spawnShock(b.x, b.y, 280, '#8FC7A8', 620);
+                this.summonDungeonMinion('normal', 'shadow', 1, b, 0.5);
+            }
+            if (hitPhase('p40', 0.40)) {
+                this.spawnFloat('残影再度现身 · 教官攻速提升！', b.x, b.y + 120, '#FFB36B', 1.7, 1700);
+                this.spawnShock(b.x, b.y, 340, '#FF9A4D', 720);
+                this.summonDungeonMinion('normal', 'shadow', 1, b, 0.5);
+                this.shake = Math.max(this.shake, 1.6);
+            }
+        } else if (key === 'skill_2') {
+            // 70%：召唤试炼弟子；50% / 25%：聚气重击（可敲钟打断）
+            if (hitPhase('p70', 0.70)) {
+                this.spawnFloat('蚀空宗师召唤试炼弟子！', b.x, b.y + 120, '#FFD36B', 1.7, 1700);
+                this.spawnShock(b.x, b.y, 280, '#FFC857', 620);
+                this.summonDungeonMinion('fast', 'disciple', 2, b);
+            }
+            if (hitPhase('p50', 0.50)) this.startRitualCast(b, 'p50');
+            if (hitPhase('p25', 0.25)) this.startRitualCast(b, 'p25');
+        } else if (key === 'skill_3') {
+            // 70% / 40%：双印封武；20%：禁武领域，继续提速但不再刷新石碑
+            if (hitPhase('p70', 0.70)) {
+                this.spawnStelePhase('p70');
+                this.spawnFloat('禁武碑现 · 击碎石碑解除首领减伤！', b.x, b.y + 130, '#D9C8FF', 1.8, 1900);
+            }
+            if (hitPhase('p40', 0.40)) {
+                this.spawnStelePhase('p40');
+                this.spawnFloat('双印再封 · 首领攻速提升！', b.x, b.y + 130, '#FF9A8A', 1.7, 1800);
+                this.spawnShock(b.x, b.y, 340, '#B99CFF', 720);
+                this.shake = Math.max(this.shake, 1.8);
+            }
+            if (hitPhase('p20', 0.20)) {
+                this.spawnFloat('赤旗宗师 · 禁武领域！', b.x, b.y + 130, '#FF8A6B', 1.7, 1700);
+                this.spawnShock(b.x, b.y, 340, '#B99CFF', 720);
+                audioMgr.play('ult', 0.55, 320);
+            }
+        } else if (key === 'boss_1') {
+            // 60%：补充弩炮并开始蓄力践踏；30%：补充弩炮并负伤狂暴
+            if (hitPhase('p60', 0.60)) {
+                this.addBallistaCharge(1);
+                if (!this.dungeonEnraged) this.startHuntStomp(b);
+            }
+            if (hitPhase('p30', 0.30)) {
+                this.huntEnraged = true;
+                this.addBallistaCharge(1);
+                this.spawnFloat('巨孽负伤狂暴！', b.x, b.y + 130, '#FF8064', 1.7, 1700);
+                this.spawnShock(b.x, b.y, 320, '#FF5B49', 720);
+                this.shake = Math.max(this.shake, 2);
+                audioMgr.play('ult', 0.55, 320);
+            }
+        } else if (key === 'boss_2') {
+            // 70% / 40%：生成卵囊；20%：狂暴增伤且不再生成卵囊
+            if (hitPhase('p70', 0.70)) this.spawnNestEggs('p70');
+            if (hitPhase('p40', 0.40)) this.spawnNestEggs('p40');
+            if (hitPhase('p20', 0.20)) {
+                this.nestFury = true;
+                this.spawnFloat('巨孽狂暴 · 伤害提高！', b.x, b.y + 130, '#FF8064', 1.7, 1700);
+                this.spawnShock(b.x, b.y, 320, '#FF5B49', 720);
+                audioMgr.play('ult', 0.55, 320);
+            }
+        } else if (key === 'boss_3') {
+            // 80% / 50% / 25%：每轮两枚终焉符印
+            if (hitPhase('p80', 0.80)) this.spawnSigilRound('p80');
+            if (hitPhase('p50', 0.50)) this.spawnSigilRound('p50');
+            if (hitPhase('p25', 0.25)) this.spawnSigilRound('p25');
+        }
+    }
+
+    // ===== 教学样板副本：可点击场景机关 =====
+    private clearDungeonMechanics(): void {
+        for (const m of this.dungeonMechanics) {
+            m.dead = true;
+            if (m.node && m.node.isValid) m.node.destroy();
+        }
+        this.dungeonMechanics = [];
+        if (this.guardAuraNode && this.guardAuraNode.isValid) this.guardAuraNode.destroy();
+        this.guardAuraNode = null;
+        this.guardAuraOp = null;
+        this.ritualCastUntil = 0;
+        this.ritualCastStage = '';
+        this.huntStompUntil = 0;
+        this.clearDungeonDanger();
+    }
+
+    // 清理指定波次的机关；不传参数时清理所有波次专属机关（保留首领战与开场机关）
+    private clearWaveMechanics(wave?: number): void {
+        for (let i = this.dungeonMechanics.length - 1; i >= 0; i--) {
+            const m = this.dungeonMechanics[i];
+            if (m.wave < 0) continue;
+            if (wave !== undefined && m.wave !== wave) continue;
+            this.removeMechanic(m);
+        }
+    }
+
+    private removeMechanic(m: DungeonMechanic): void {
+        m.dead = true;
+        const i = this.dungeonMechanics.indexOf(m);
+        if (i >= 0) this.dungeonMechanics.splice(i, 1);
+        if (m.node && m.node.isValid) m.node.destroy();
+    }
+
+    private spawnDungeonMechanic(
+        kind: DungeonMechanicKind, wave: number, charge = 1,
+        opts: { x?: number; y?: number; unique?: boolean; phaseId?: string; expiresAt?: number } = {},
+    ): DungeonMechanic | null {
+        if (!this.mechanicLayer) return null;
+        // 默认同类型机关同时只存在一个；卵囊/符印/禁武碑等多实例机关传 unique=false
+        if (opts.unique !== false) {
+            for (const old of this.dungeonMechanics.filter(m => m.kind === kind)) this.removeMechanic(old);
+        }
+        // 左右交错摆放，避开中间主战区；多实例机关使用显式坐标
+        const rightSide = kind === 'gate' || kind === 'crystal' || kind === 'bell' || kind === 'stele';
+        const x = opts.x !== undefined ? opts.x : (kind === 'egg' || kind === 'sigil' ? this.W / 2 : (rightSide ? this.W - 82 : 82));
+        const y = opts.y !== undefined ? opts.y : Math.round(this.H * 0.46);
+        const root = mkNode(this.mechanicLayer, `Mechanic_${kind}`, x, y, 132, 152);
+        const halo = mkNode(root, 'Halo', 0, 8, 116, 116);
+        const hg = halo.addComponent(Graphics);
+        const haloColor = kind === 'gate' || kind === 'drum' ? '#FFB347'
+            : kind === 'swordTomb' ? '#9BE2B8'
+                : kind === 'crystal' ? '#9FDFFF'
+                    : kind === 'stele' ? '#B99CFF'
+                        : kind === 'egg' ? '#9BE28F'
+                            : kind === 'sigil' ? '#FF7A6B' : '#FFD36B';
+        hg.fillColor = hex(haloColor, 26);
+        hg.circle(0, 0, 48);
+        hg.fill();
+        hg.lineWidth = 2;
+        hg.strokeColor = hex(haloColor, 120);
+        hg.circle(0, 0, 43);
+        hg.stroke();
+        const haloOp = setOpacity(halo, 110);
+        const art = mkNode(root, 'Art', 0, 8, 96, 96);
+        const g = art.addComponent(Graphics);
+        this.drawMechanicArt(g, kind);
+        const labelText = kind === 'gate' ? '点击断闸'
+            : kind === 'swordTomb' ? '点击剑冢'
+                : kind === 'ballista' ? '猎场弩炮'
+                    : kind === 'crystal' ? '点击寒晶'
+                        : kind === 'drum' ? '点击战鼓'
+                            : kind === 'bell' ? '点击试炼钟'
+                                : kind === 'stele' ? '击碎禁武碑'
+                                    : kind === 'egg' ? '点击卵囊' : '点击符印';
+        const label = mkLabel(root, labelText, 15, '#FFE7AE', 0, -66, 132, 22,
+            { bold: true, wrap: false, outline: true });
+        const m: DungeonMechanic = {
+            kind, node: root, art, haloOp, label, x, y, phase: 0, wave, charge,
+            phaseId: opts.phaseId, expiresAt: opts.expiresAt, dead: false,
+        };
+        this.dungeonMechanics.push(m);
+        this.updateMechanicLabel(m);
+        // 机关根节点不参与点击缩放，避免覆盖呼吸缩放动画
+        tap(root, () => {
+            if (this.ended || this.paused || m.dead) return;
+            if (kind === 'gate') this.triggerGate(m);
+            else if (kind === 'swordTomb') this.triggerSwordTomb(m);
+            else if (kind === 'ballista') this.triggerBallista(m);
+            else if (kind === 'crystal') this.triggerCrystal(m);
+            else if (kind === 'drum') this.triggerDrum(m);
+            else if (kind === 'bell') this.triggerBell(m);
+            else if (kind === 'stele') this.triggerStele(m);
+            else if (kind === 'egg') this.triggerEgg(m);
+            else this.triggerSigil(m);
+        }, false);
+        return m;
+    }
+
+    // 机关图标全部用 Graphics 绘制，不依赖新美术素材
+    private drawMechanicArt(g: Graphics, kind: DungeonMechanicKind): void {
+        g.clear();
+        g.lineCap = Graphics.LineCap.ROUND;
+        if (kind === 'gate') {
+            // 断闸：两侧铁柱 + 三道横闸 + 中央锁环
+            g.fillColor = hex('#3A2C1C', 255);
+            g.rect(-34, -28, 8, 56); g.fill();
+            g.rect(26, -28, 8, 56); g.fill();
+            g.fillColor = hex('#7D5A28', 255);
+            for (const gy of [-16, 0, 16]) g.rect(-30, gy - 3, 60, 6); g.fill();
+            g.strokeColor = hex('#FFD36B', 230);
+            g.lineWidth = 3;
+            for (const gy of [-16, 0, 16]) { g.moveTo(-30, gy); g.lineTo(30, gy); g.stroke(); }
+            g.strokeColor = hex('#FFE9A8', 240);
+            g.lineWidth = 3.5;
+            g.circle(0, 0, 11);
+            g.stroke();
+            g.fillColor = hex('#FFD36B', 235);
+            g.circle(0, 0, 4);
+            g.fill();
+        } else if (kind === 'swordTomb') {
+            // 剑冢：石碑 + 斜插的长剑
+            g.fillColor = hex('#2C3A33', 255);
+            g.roundRect(-25, -32, 50, 46, 6); g.fill();
+            g.strokeColor = hex('#8FC7A8', 210);
+            g.lineWidth = 2.5;
+            g.roundRect(-25, -32, 50, 46, 6); g.stroke();
+            g.strokeColor = hex('#D8F5E4', 255);
+            g.lineWidth = 6;
+            g.moveTo(0, -18); g.lineTo(0, 26); g.stroke();
+            g.lineWidth = 4;
+            g.moveTo(-13, 4); g.lineTo(13, 4); g.stroke();
+            g.fillColor = hex('#A9E2BC', 255);
+            g.moveTo(0, 34); g.lineTo(-6, 22); g.lineTo(6, 22); g.close(); g.fill();
+        } else if (kind === 'ballista') {
+            // 猎场弩炮：底座 + 弓臂 + 弩箭
+            g.fillColor = hex('#39291A', 255);
+            g.roundRect(-24, -32, 48, 14, 4); g.fill();
+            g.strokeColor = hex('#C9A25E', 255);
+            g.lineWidth = 5;
+            g.moveTo(-24, 6); g.quadraticCurveTo(0, -16, 24, 6); g.stroke();
+            g.strokeColor = hex('#F5E7C4', 255);
+            g.lineWidth = 4;
+            g.moveTo(0, -24); g.lineTo(0, 28); g.stroke();
+            g.fillColor = hex('#FFD36B', 255);
+            g.moveTo(0, 36); g.lineTo(-7, 22); g.lineTo(7, 22); g.close(); g.fill();
+            g.strokeColor = hex('#8A6A3A', 220);
+            g.lineWidth = 2;
+            g.moveTo(-18, -16); g.lineTo(18, -16); g.stroke();
+        } else if (kind === 'crystal') {
+            // 寒晶：冰蓝棱柱与碎晶
+            g.fillColor = hex('#3A6B85', 255);
+            g.moveTo(-30, 2); g.lineTo(-20, 30); g.lineTo(-10, 4); g.close(); g.fill();
+            g.fillColor = hex('#9FDFFF', 240);
+            g.moveTo(0, 36); g.lineTo(18, 6); g.lineTo(0, -34); g.lineTo(-18, 6); g.close(); g.fill();
+            g.strokeColor = hex('#EAF9FF', 240);
+            g.lineWidth = 2.5;
+            g.moveTo(0, 36); g.lineTo(18, 6); g.lineTo(0, -34); g.lineTo(-18, 6); g.close(); g.stroke();
+            g.fillColor = hex('#FFFFFF', 200);
+            g.moveTo(0, 26); g.lineTo(8, 8); g.lineTo(0, -10); g.close(); g.fill();
+            g.fillColor = hex('#6FB8E0', 230);
+            g.moveTo(26, 4); g.lineTo(34, 26); g.lineTo(18, 20); g.close(); g.fill();
+        } else if (kind === 'drum') {
+            // 兽王战鼓：鼓面 + 金边 + 交叉鼓槌
+            g.fillColor = hex('#3A2618', 255);
+            g.circle(0, -2, 26); g.fill();
+            g.strokeColor = hex('#FFB347', 235);
+            g.lineWidth = 4;
+            g.circle(0, -2, 26); g.stroke();
+            g.strokeColor = hex('#FFE7AE', 200);
+            g.lineWidth = 2;
+            g.circle(0, -2, 16); g.stroke();
+            g.strokeColor = hex('#D8B277', 255);
+            g.lineWidth = 4;
+            g.moveTo(-24, 30); g.lineTo(-4, 6); g.stroke();
+            g.moveTo(24, 30); g.lineTo(4, 6); g.stroke();
+        } else if (kind === 'bell') {
+            // 试炼钟：青铜钟body + 钟环 + 钟舌
+            g.fillColor = hex('#6B5224', 255);
+            g.moveTo(-10, 24); g.quadraticCurveTo(-22, 4, -24, -10);
+            g.lineTo(24, -10); g.quadraticCurveTo(22, 4, 10, 24); g.close(); g.fill();
+            g.strokeColor = hex('#FFD36B', 235);
+            g.lineWidth = 3;
+            g.moveTo(-10, 24); g.quadraticCurveTo(-22, 4, -24, -10);
+            g.lineTo(24, -10); g.quadraticCurveTo(22, 4, 10, 24); g.stroke();
+            g.strokeColor = hex('#FFE7AE', 230);
+            g.lineWidth = 3;
+            g.circle(0, 32, 7); g.stroke();
+            g.fillColor = hex('#FFD36B', 245);
+            g.circle(0, -18, 6); g.fill();
+        } else if (kind === 'stele') {
+            // 禁武碑：暗色石碑 + 紫色禁文
+            g.fillColor = hex('#2A2438', 255);
+            g.roundRect(-24, -32, 48, 58, 5); g.fill();
+            g.strokeColor = hex('#B99CFF', 220);
+            g.lineWidth = 2.5;
+            g.roundRect(-24, -32, 48, 58, 5); g.stroke();
+            g.strokeColor = hex('#D9C8FF', 235);
+            g.lineWidth = 3;
+            g.moveTo(0, 16); g.lineTo(11, 2); g.lineTo(0, -12); g.lineTo(-11, 2); g.close(); g.stroke();
+            g.moveTo(-14, -24); g.lineTo(14, -24); g.stroke();
+        } else if (kind === 'egg') {
+            // 巢穴卵囊：暗绿囊体 + 搏动脉络
+            g.fillColor = hex('#233322', 255);
+            g.ellipse(0, 0, 26, 32); g.fill();
+            g.strokeColor = hex('#9BE28F', 230);
+            g.lineWidth = 3;
+            g.ellipse(0, 0, 26, 32); g.stroke();
+            g.fillColor = hex('#5FA95C', 200);
+            g.ellipse(0, 0, 15, 20); g.fill();
+            g.strokeColor = hex('#D8FFD2', 190);
+            g.lineWidth = 2;
+            g.moveTo(-16, 10); g.lineTo(-4, 0); g.lineTo(-14, -12); g.stroke();
+            g.moveTo(16, 10); g.lineTo(4, 0); g.lineTo(14, -12); g.stroke();
+        } else {
+            // 终焉符印：菱形符文 + 内环
+            g.fillColor = hex('#FF7A6B', 46);
+            g.moveTo(0, 34); g.lineTo(28, 0); g.lineTo(0, -34); g.lineTo(-28, 0); g.close(); g.fill();
+            g.strokeColor = hex('#FF7A6B', 235);
+            g.lineWidth = 3;
+            g.moveTo(0, 34); g.lineTo(28, 0); g.lineTo(0, -34); g.lineTo(-28, 0); g.close(); g.stroke();
+            g.strokeColor = hex('#FFD36B', 210);
+            g.lineWidth = 2;
+            g.circle(0, 0, 14); g.stroke();
+            g.fillColor = hex('#FFD36B', 235);
+            g.circle(0, 0, 6); g.fill();
+        }
+    }
+
+    private updateMechanicLabel(m: DungeonMechanic): void {
+        if (!m.label || !m.label.isValid) return;
+        if (m.kind === 'ballista') {
+            m.label.string = `猎场弩炮 ×${Math.max(0, m.charge)}`;
+            m.label.color = uiHex(m.charge > 0 ? '#FFE7AE' : '#9C927F');
+        }
+    }
+
+    private updateDungeonMechanics(dtMs: number): void {
+        this.updateHuntStomp();
+        this.updateRitualCast();
+        if (this.ended) return;
+        for (const m of this.dungeonMechanics.slice()) {
+            if (m.dead) continue;
+            if (m.expiresAt && m.expiresAt > 0) {
+                if (this.clock >= m.expiresAt) {
+                    if (m.kind === 'egg') this.settleNestEggs(m.phaseId || '', false);
+                    else if (m.kind === 'sigil') this.settleSigilRound(m.phaseId || '', false, false);
+                    continue;
+                }
+                if ((m.kind === 'egg' || m.kind === 'sigil') && m.label && m.label.isValid) {
+                    const sec = Math.max(0, Math.ceil((m.expiresAt - this.clock) / 1000));
+                    const txt = m.kind === 'egg' ? `卵囊 ${sec}s` : `符印 ${sec}s`;
+                    if (m.label.string !== txt) m.label.string = txt;
+                }
+            }
+            if (!m.art || !m.art.isValid) continue;
+            m.phase += dtMs;
+            m.art.setPosition(0, 8 + Math.sin(m.phase / 300) * 3, 0);
+            const s = 1 + Math.sin(m.phase / 260) * 0.04;
+            m.art.setScale(s, s, 1);
+            if (m.haloOp) m.haloOp.opacity = Math.round(95 + Math.sin(m.phase / 240) * 40);
+        }
+    }
+
+    // 断闸：对屏内普通怪造成一次普攻伤害并停顿，精英/首领受 25% 伤害且不被控制
+    private triggerGate(m: DungeonMechanic): void {
+        if (this.ended || this.paused || m.dead) return;
+        this.removeMechanic(m);
+        const baseDmg = BLADE_HIT_DAMAGE * this.accountAttackMult();
+        let killed = 0, bossKilled = 0;
+        for (let i = this.monsters.length - 1; i >= 0; i--) {
+            const mon = this.monsters[i];
+            if (!mon || mon.spawning || !this.isMonsterVisible(mon)) continue;
+            if (mon.tier === 'normal') mon.stunUntil = Math.max(mon.stunUntil, this.clock + DUNGEON_GATE_STUN_MS);
+            killed += this.damageMonsterAt(i, baseDmg * (mon.tier === 'normal' ? 1 : 0.25));
+            if (this.ended) return;
+        }
+        for (let j = this.bosses.length - 1; j >= 0; j--) {
+            const b = this.bosses[j];
+            if (!b || b.spawning) continue;
+            bossKilled += this.damageBossAt(j, baseDmg * 0.25);
+            if (this.ended) break;
+        }
+        this.spawnShock(this.player.x, this.H * 0.45, 420 * K, '#FFD36B', 620);
+        this.spawnShock(this.player.x, this.H * 0.42, 220 * K, '#FF8A4D', 480);
+        this.spawnFloat('断闸落下！', this.player.x, this.H * 0.52, '#FFD36B', 1.6, 1300);
+        this.shake = Math.max(this.shake, 1.8);
+        audioMgr.play('hit', 0.6, 120);
+        if (killed + bossKilled > 0) {
+            this.registerKill(killed + bossKilled);
+            this.rewardRunKills(killed, bossKilled);
+            if (!this.ended) this.checkDeath();
+        }
+    }
+
+    // 剑冢：立即结束圣剑/战意的下一轮等待，不改变各自的技能属性
+    private triggerSwordTomb(m: DungeonMechanic): void {
+        if (this.ended || this.paused || m.dead) return;
+        this.removeMechanic(m);
+        let reset = false;
+        if (this.weaponSkillTimer.ult > 0) {
+            this.weaponSkillTimer.ult = 0;
+            reset = true;
+        }
+        if (this.weaponSkillTimer.rage > 0) {
+            this.weaponSkillTimer.rage = 0;
+            reset = true;
+        }
+        this.spawnShock(m.x, m.y, 240 * K, '#A9E2BC', 560);
+        this.spawnFloat(reset ? '剑冢共鸣 · 冷却重置' : '剑冢共鸣 · 技能已就绪',
+            m.x, m.y + 72, '#B8F0CE', 1.3, 1200);
+        audioMgr.play('upgrade', 0.5, 100);
+        this.refreshHud(true);
+    }
+
+    // 猎场弩炮：每发造成首领最大生命 4% 的伤害，并可打断猎场践踏
+    private triggerBallista(m: DungeonMechanic): void {
+        if (this.ended || this.paused || m.dead) return;
+        if (m.charge <= 0) {
+            this.spawnFloat('弩炮尚未装填', m.x, m.y + 76, '#C9B58E', 0.9, 800);
+            return;
+        }
+        const boss = this.dungeonBoss;
+        if (!boss || boss.hp <= 0 || boss.spawning) return;
+        m.charge -= 1;
+        this.updateMechanicLabel(m);
+        const dmg = Math.max(1, Math.round(boss.maxHp * 0.04));
+        const idx = this.bosses.indexOf(boss);
+        this.spawnFloat(`弩炮命中 -${GD.formatNum(dmg)}`, boss.x, boss.y + 96, '#FFD36B', 1.4, 1200);
+        this.spawnShock(boss.x, boss.y, 260 * K, '#FFD36B', 560);
+        audioMgr.play('slash', 0.6, 120);
+        if (this.huntStompUntil > 0) {
+            this.huntStompUntil = 0;
+            this.clearDungeonDanger();
+            this.bossStaggerUntil = this.clock + HUNT_STOMP_INTERRUPT_STAGGER_MS;
+            this.spawnFloat('践踏被打断！', boss.x, boss.y + 150, '#9CE6B0', 1.5, 1300);
+        }
+        if (idx >= 0) this.damageBossAt(idx, dmg, false, true);
+        if (!this.ended) this.refreshHud(true);
+    }
+
+    private addBallistaCharge(n: number): void {
+        const m = this.dungeonMechanics.find(x => x.kind === 'ballista' && !x.dead);
+        if (!m) {
+            this.spawnDungeonMechanic('ballista', -1, Math.min(HUNT_BALLISTA_MAX_CHARGE, n));
+            return;
+        }
+        m.charge = Math.min(HUNT_BALLISTA_MAX_CHARGE, m.charge + n);
+        m.phase = 0;
+        this.updateMechanicLabel(m);
+        this.spawnFloat(`弩炮装填 +${n}`, m.x, m.y + 76, '#FFD36B', 1.1, 1100);
+    }
+
+    private startHuntStomp(b: Boss): void {
+        if (this.huntStompUntil > 0) return;
+        this.huntStompUntil = this.clock + HUNT_STOMP_WINDUP_MS;
+        this.spawnFloat('猎场践踏蓄力中 · 点击弩炮打断！', this.W / 2, this.H * 0.62,
+            '#FF8A5C', 1.6, 1700);
+        this.spawnShock(b.x, b.y, 240, '#FF6B52', 600);
+        this.ensureDungeonDangerNode();
+    }
+
+    private updateHuntStomp(): void {
+        if (this.huntStompUntil <= 0) return;
+        if (this.clock >= this.huntStompUntil) {
+            this.huntStompUntil = 0;
+            this.clearDungeonDanger();
+            const boss = this.dungeonBoss;
+            const dmg = Math.max(1, Math.round(this.playerMaxHP() * HUNT_STOMP_DAMAGE_RATIO));
+            this.spawnFloat('猎场践踏命中！', this.player.x, this.player.y + 190, '#FF7A5C', 1.8, 1500);
+            this.spawnShock(this.player.x, this.player.y + 30, 280, '#FF4B3E', 650);
+            this.shake = Math.max(this.shake, 2.6);
+            audioMgr.play('hit', 0.7, 160);
+            if (boss && boss.hp > 0) this.hurtPlayer(dmg, dmg, boss);
+            return;
+        }
+        this.drawHuntDanger();
+    }
+
+    private ensureDungeonDangerNode(): void {
+        if (this.dungeonDangerNode && this.dungeonDangerNode.isValid) return;
+        const node = mkNode(this.fxBack, 'DungeonDanger');
+        this.dungeonDangerNode = node;
+        this.dungeonDangerG = node.addComponent(Graphics);
+    }
+
+    private clearDungeonDanger(): void {
+        if (this.dungeonDangerNode && this.dungeonDangerNode.isValid) this.dungeonDangerNode.destroy();
+        this.dungeonDangerNode = null;
+        this.dungeonDangerG = null;
+    }
+
+    // 践踏危险区：人物正上方的半透明矩形 + 底部蓄力进度条
+    private drawHuntDanger(): void {
+        this.drawWindupDanger(this.huntStompUntil, HUNT_STOMP_WINDUP_MS, '#FF3B2F', '#FF7A5C', '#FFB36B');
+    }
+
+    // 通用蓄力危险区：矩形范围 + 底部进度条；试炼场聚气沿用同一套表现
+    private drawWindupDanger(until: number, duration: number, zoneColor: string, edgeColor: string, barColor: string): void {
+        this.ensureDungeonDangerNode();
+        const g = this.dungeonDangerG;
+        const node = this.dungeonDangerNode;
+        if (!g || !node) return;
+        const zoneW = 190 * K;
+        const zoneH = Math.max(260, this.H * 0.42);
+        node.setPosition(this.player.x, this.player.y + zoneH / 2, 0);
+        const progress = Math.max(0, Math.min(1, 1 - (until - this.clock) / Math.max(1, duration)));
+        const pulse = 0.5 + 0.5 * Math.sin(this.clock / 90);
+        g.clear();
+        g.fillColor = hex(zoneColor, Math.round(28 + pulse * 16));
+        g.rect(-zoneW / 2, -zoneH / 2, zoneW, zoneH);
+        g.fill();
+        g.strokeColor = hex(edgeColor, 170);
+        g.lineWidth = 2.5;
+        g.rect(-zoneW / 2, -zoneH / 2, zoneW, zoneH);
+        g.stroke();
+        // 蓄力进度条贴近人物一侧
+        const barW = zoneW - 16;
+        g.fillColor = hex('#2A1512', 220);
+        g.roundRect(-barW / 2, -zoneH / 2 + 10, barW, 8, 4);
+        g.fill();
+        g.fillColor = hex(barColor, 240);
+        g.roundRect(-barW / 2, -zoneH / 2 + 10, Math.max(4, barW * progress), 8, 4);
+        g.fill();
+    }
+
+    // 从首领身旁召唤机制随从；hpScale 用于让残影更脆
+    private summonDungeonMinion(kind: string, tag: string, count: number, boss: Boss, hpScale = 1): void {
+        for (let i = 0; i < count; i++) {
+            const x = boss.x + (i - (count - 1) / 2) * 76 * K;
+            const y = Math.min(this.ceilingY() - 20, boss.y + 20 * K);
+            if (!this.spawnMonster(kind, y, undefined, x)) break;
+            const m = this.monsters[this.monsters.length - 1];
+            if (!m) continue;
+            m.tag = tag;
+            if (hpScale !== 1) {
+                m.maxHp = Math.max(1, Math.ceil(m.maxHp * hpScale));
+                m.hp = m.maxHp;
+            }
+        }
+    }
+
+    private countTaggedMonsters(tag: string): number {
+        let n = 0;
+        for (const m of this.monsters) if (m.tag === tag && m.hp > 0) n++;
+        return n;
+    }
+
+    // 宠物/技能副本首领的攻速倍率：猎犬协同、亲卫/弟子、试炼钟、禁武石碑阶段等
+    private dungeonBossBiteInterval(b: Boss): number {
+        const base = this.biteIntervalMs();
+        const dungeon = this.dungeonDef();
+        if (!dungeon || b !== this.dungeonBoss) return base;
+        let haste = 1;
+        if (dungeon.key === 'pet_1' || dungeon.key === 'pet_2') {
+            haste += Math.min(0.3, this.countTaggedMonsters('hound') * 0.1);
+            if (b.phases.has('p40')) haste += 0.2;
+        } else if (dungeon.key === 'pet_3' && b.phases.has('p40')) {
+            haste += 0.25;
+        } else if (dungeon.key === 'skill_1' && b.phases.has('p40')) {
+            haste += 0.15;
+        } else if (dungeon.key === 'skill_2') {
+            haste += Math.min(0.16, this.countTaggedMonsters('disciple') * 0.08);
+        } else if (dungeon.key === 'skill_3') {
+            if (b.phases.has('p40')) haste += 0.25;
+            if (b.phases.has('p20')) haste += 0.2;
+        }
+        return Math.max(300, Math.round(base / haste));
+    }
+
+    // 宠物/技能副本首领的移速倍率：弟子协同、兽王号令、禁武领域
+    private dungeonBossMoveMult(b: Boss): number {
+        const dungeon = this.dungeonDef();
+        if (!dungeon || b !== this.dungeonBoss) return 1;
+        let mult = 1;
+        if (dungeon.key === 'skill_2') mult += Math.min(0.2, this.countTaggedMonsters('disciple') * 0.1);
+        else if (dungeon.key === 'skill_3' && b.phases.has('p20')) mult += 0.2;
+        else if (dungeon.key === 'pet_3' && b.phases.has('p40')) mult += 0.15;
+        return mult;
+    }
+
+    // BOSS 副本通用急速倍率：首领猎场负伤狂暴、卵囊吞噬、符印超时
+    private dungeonBossHasteMult(): number {
+        let mult = 1;
+        const key = this.dungeonDef()?.key;
+        if (key === 'boss_1' && this.huntEnraged) mult += 0.2;
+        if (key === 'boss_2' && this.clock < this.nestHasteUntil) mult += this.nestHastePct;
+        if (key === 'boss_3' && this.clock < this.sigilHasteUntil) mult += this.sigilHastePct;
+        return mult;
+    }
+
+    // ===== 霜牙兽穴：寒晶崩塌 =====
+    private triggerCrystal(m: DungeonMechanic): void {
+        if (this.ended || this.paused || m.dead) return;
+        this.removeMechanic(m);
+        const baseDmg = BLADE_HIT_DAMAGE * this.accountAttackMult();
+        let killed = 0;
+        for (let i = this.monsters.length - 1; i >= 0; i--) {
+            const mon = this.monsters[i];
+            if (!mon || mon.spawning) continue;
+            if (mon.tier === 'normal') {
+                // 全场普通怪减速 40% 持续 4 秒；屏内普通怪额外承受一次普攻伤害
+                this.applyMechanicSlow(mon, 0.4, 4000);
+                if (this.isMonsterVisible(mon)) {
+                    killed += this.damageMonsterAt(i, baseDmg);
+                    if (this.ended) return;
+                }
+            } else {
+                // 精英与首领只受到短暂减速，不被冻结
+                this.applyMechanicSlow(mon, 0.2, 2000);
+            }
+        }
+        for (const b of this.bosses) {
+            if (!b || b.spawning) continue;
+            this.applyMechanicSlow(b, 0.2, 2000);
+        }
+        this.spawnShock(this.player.x, this.H * 0.45, 420 * K, '#9FDFFF', 620);
+        this.spawnShock(this.player.x, this.H * 0.42, 220 * K, '#EAF9FF', 480);
+        this.spawnFloat('寒晶崩塌 · 兽群减速！', this.player.x, this.H * 0.54, '#BDEBFF', 1.6, 1300);
+        audioMgr.play('hit', 0.55, 140);
+        if (killed > 0) {
+            this.registerKill(killed);
+            this.rewardRunKills(killed, 0);
+            if (!this.ended) this.checkDeath();
+        }
+    }
+
+    // 复用技能减速通道：40% 减速 = ultSlowRatio 0.4，持续期间不削弱更强减速
+    private applyMechanicSlow(target: Monster | Boss, ratio: number, durationMs: number): void {
+        if (this.clock >= target.ultSlowUntil) target.ultSlowRatio = 0;
+        target.ultSlowRatio = Math.max(target.ultSlowRatio, ratio);
+        target.ultSlowUntil = Math.max(target.ultSlowUntil, this.clock + durationMs);
+    }
+
+    // ===== 兽王围场：兽王战鼓 =====
+    private triggerDrum(m: DungeonMechanic): void {
+        if (this.ended || this.paused || m.dead) return;
+        this.removeMechanic(m);
+        this.drumBuffUntil = this.clock + 6000;
+        this.spawnShock(this.player.x, this.player.y + 60, 260 * K, '#FFB347', 560);
+        this.spawnFloat('兽血沸腾 · 人物与宠物攻速提升 20%',
+            this.player.x, this.player.y + 150, '#FFD36B', 1.4, 1400);
+        audioMgr.play('upgrade', 0.55, 100);
+    }
+
+    // ===== 精英试炼场：试炼钟 =====
+    private triggerBell(m: DungeonMechanic): void {
+        if (this.ended || this.paused || m.dead) return;
+        this.removeMechanic(m);
+        const boss = this.dungeonBoss;
+        const hasBoss = !!boss && boss.hp > 0;
+        if (boss && boss.hp > 0) {
+            boss.vulnUntil = Math.max(boss.vulnUntil, this.clock + 8000);
+            if (this.ritualCastUntil > 0) {
+                this.ritualCastUntil = 0;
+                this.ritualCastStage = '';
+                this.clearDungeonDanger();
+                this.bossStaggerUntil = Math.max(this.bossStaggerUntil, this.clock + 1500);
+                this.spawnFloat('聚气被打断！', boss.x, boss.y + 160, '#9CE6B0', 1.6, 1400);
+            }
+            this.spawnFloat('破势 · 首领受到伤害提高 15%', boss.x, boss.y + 70, '#FFD36B', 1.3, 1300);
+        }
+        let eliteHit = false;
+        for (const mon of this.monsters) {
+            if (mon.tier === 'normal' || mon.hp <= 0) continue;
+            mon.vulnUntil = Math.max(mon.vulnUntil, this.clock + 8000);
+            eliteHit = true;
+        }
+        if (eliteHit && !hasBoss) {
+            this.spawnFloat('破势 · 精英受到伤害提高 15%',
+                this.W / 2, this.H * 0.58, '#FFD36B', 1.3, 1300);
+        }
+        this.spawnShock(m.x, m.y, 300 * K, '#FFD36B', 620);
+        this.spawnShock(this.player.x, this.H * 0.42, 240 * K, '#FFE7AE', 480);
+        audioMgr.play('hit', 0.55, 120);
+    }
+
+    // ===== 禁武秘境：禁武碑 =====
+    private triggerStele(m: DungeonMechanic): void {
+        if (this.ended || this.paused || m.dead) return;
+        const phaseId = m.phaseId;
+        this.removeMechanic(m);
+        this.spawnShock(m.x, m.y, 220 * K, '#B99CFF', 540);
+        audioMgr.play('hit', 0.5, 100);
+        if (!phaseId) {
+            // 普通波次禁武碑：获得 8 秒「武道领悟」
+            this.wuBuffUntil = this.clock + 8000;
+            this.spawnFloat('武道领悟 · 圣剑/战意伤害提高 25%',
+                this.player.x, this.player.y + 155, '#D9C8FF', 1.4, 1500);
+            this.spawnShock(this.player.x, this.player.y + 60, 240 * K, '#D9C8FF', 560);
+            return;
+        }
+        const remain = this.dungeonMechanics.filter(x => x.kind === 'stele' && x.phaseId === phaseId && !x.dead).length;
+        const boss = this.dungeonBoss;
+        if (remain > 0) {
+            this.spawnFloat(`禁武碑击碎 · 剩余 ${remain} 座`, m.x, m.y + 76, '#D9C8FF', 1.1, 1100);
+            return;
+        }
+        if (!boss || boss.hp <= 0) return;
+        // 同一阶段两座禁武碑全部击碎：首领破防 6 秒
+        boss.vulnUntil = Math.max(boss.vulnUntil, this.clock + 6000);
+        this.spawnFloat('禁武碑尽毁 · 首领破防 6 秒！', boss.x, boss.y + 140, '#FFD36B', 1.5, 1500);
+        this.spawnShock(boss.x, boss.y, 300, '#B99CFF', 620);
+        if (phaseId === 'p40' && this.clock - (this.stelePhaseStart['p40'] || 0) <= 10000) {
+            this.bossStaggerUntil = Math.max(this.bossStaggerUntil, this.clock + 2000);
+            this.spawnFloat('反击被压制 · 首领硬直 2 秒！', boss.x, boss.y + 180, '#FFE7AE', 1.4, 1400);
+        }
+    }
+
+    private spawnStelePhase(phaseId: string): void {
+    if (!this.dungeonBoss) return;
+        this.stelePhaseStart[phaseId] = this.clock;
+        const positions = [
+            { x: this.W * 0.24, y: this.H * 0.54 },
+            { x: this.W * 0.76, y: this.H * 0.54 },
+        ];
+        for (const p of positions) {
+            this.spawnDungeonMechanic('stele', -1, 1, { x: p.x, y: p.y, unique: false, phaseId });
+        }
+    }
+
+    private bossStelesAlive(): number {
+        let n = 0;
+        for (const m of this.dungeonMechanics) {
+            if (!m.dead && m.kind === 'stele' && m.wave < 0) n++;
+        }
+        return n;
+    }
+
+    // ===== 精英试炼场：聚气重击（3 秒引导，可被试炼钟打断）=====
+    private startRitualCast(b: Boss, stage: 'p50' | 'p25'): void {
+        if (this.ritualCastUntil > 0) {
+            if (stage === 'p25') this.ritualCastStage = 'p25';
+            return;
+        }
+        this.ritualCastDuration = 3000;
+        this.ritualCastUntil = this.clock + this.ritualCastDuration;
+        this.ritualCastStage = stage;
+        this.spawnFloat('蚀空宗师开始聚气 · 敲响试炼钟打断！',
+            this.W / 2, this.H * 0.62, '#FFC857', 1.7, 1800);
+        this.spawnShock(b.x, b.y, 260, '#FFC857', 620);
+        this.ensureDungeonDangerNode();
+        if (!this.ritualBellSpawned) {
+            this.ritualBellSpawned = true;
+            this.spawnDungeonMechanic('bell', -1);
+        }
+    }
+
+    private updateRitualCast(): void {
+        if (this.ritualCastUntil <= 0) return;
+        if (this.clock >= this.ritualCastUntil) {
+            const stage = this.ritualCastStage;
+            this.ritualCastUntil = 0;
+            this.ritualCastStage = '';
+            this.clearDungeonDanger();
+            const boss = this.dungeonBoss;
+            // 最终试炼时场上仍有弟子，本次攻击伤害提高
+            const amplified = stage === 'p25' && this.countTaggedMonsters('disciple') > 0;
+            const dmg = Math.max(1, Math.round(this.playerMaxHP() * (amplified ? 0.2 : 0.14)));
+            this.spawnFloat('聚气重击命中！', this.player.x, this.player.y + 190, '#FFB36B', 1.8, 1500);
+            this.spawnShock(this.player.x, this.player.y + 30, 300, '#FFC857', 680);
+            this.shake = Math.max(this.shake, 2.4);
+            audioMgr.play('hit', 0.7, 160);
+            if (boss && boss.hp > 0) this.hurtPlayer(dmg, dmg, boss);
+            return;
+        }
+        this.drawWindupDanger(this.ritualCastUntil, this.ritualCastDuration, '#9B6DFF', '#C7A6FF', '#D8C8FF');
+    }
+
+    // ===== 兽王围场：重甲亲卫金色减伤光环 =====
+    private updateGuardAura(b: Boss | null): void {
+        const guards = b && b.hp > 0 ? Math.min(2, this.countTaggedMonsters('guard')) : 0;
+        if (!b || b.hp <= 0 || guards <= 0) {
+            if (this.guardAuraNode && this.guardAuraNode.isValid) this.guardAuraNode.destroy();
+            this.guardAuraNode = null;
+            this.guardAuraOp = null;
+            return;
+        }
+        if (!this.guardAuraNode || !this.guardAuraNode.isValid) {
+            const spriteY = b.sprite && b.sprite.node ? b.sprite.node.position.y : b.size * 0.2;
+            const node = mkNode(b.node, 'GuardAura', 0, spriteY, 4, 4);
+            const g = node.addComponent(Graphics);
+            const r = Math.max(42, b.size * 0.48);
+            g.strokeColor = hex('#FFD36B', 220);
+            g.lineWidth = 4 * K;
+            g.circle(0, 0, r);
+            g.stroke();
+            g.strokeColor = hex('#FFF1B8', 140);
+            g.lineWidth = 1.5 * K;
+            g.circle(0, 0, r + 7 * K);
+            g.stroke();
+            mkLabel(node, '亲卫护阵', 14, '#FFE7AE', 0, r + 18 * K, 120, 20,
+                { bold: true, wrap: false, outline: true });
+            this.guardAuraNode = node;
+            this.guardAuraOp = setOpacity(node, 190);
+        }
+        if (this.guardAuraOp) this.guardAuraOp.opacity = Math.round(165 + Math.sin(this.clock / 220) * 35);
+    }
+
+    // ===== 巨孽巢穴：巢穴卵囊 =====
+    private spawnNestEggs(phaseId: string): void {
+        const b = this.dungeonBoss;
+        if (!b || b.hp <= 0) return;
+        this.nestPhases[phaseId] = { alive: 3, settled: false };
+        const expiresAt = this.clock + 10000;
+        const positions = [
+            { x: this.W * 0.16, y: this.H * 0.54 },
+            { x: this.W * 0.84, y: this.H * 0.54 },
+            { x: this.W * 0.5, y: this.H * 0.34 },
+        ];
+        for (const p of positions) {
+            this.spawnDungeonMechanic('egg', -1, 1, { x: p.x, y: p.y, unique: false, phaseId, expiresAt });
+        }
+        this.spawnFloat(phaseId === 'p40' ? '第二批卵囊出现 · 10 秒内全部击碎！' : '卵囊出现 · 10 秒内全部击碎！',
+            this.W / 2, this.H * 0.66, '#B9F0A8', 1.7, 1900);
+        this.spawnShock(b.x, b.y, 300, '#7FBF6A', 640);
+    }
+
+    private triggerEgg(m: DungeonMechanic): void {
+        if (this.ended || this.paused || m.dead) return;
+        const phaseId = m.phaseId || '';
+        const state = this.nestPhases[phaseId];
+        this.removeMechanic(m);
+        this.spawnShock(m.x, m.y, 210 * K, '#9BE28F', 520);
+        audioMgr.play('hit', 0.5, 100);
+        if (!state || state.settled) return;
+        state.alive = Math.max(0, state.alive - 1);
+        if (state.alive > 0) {
+            this.spawnFloat(`卵囊击碎 · 剩余 ${state.alive} 枚`, m.x, m.y + 76, '#D8FFD2', 1.1, 1000);
+            return;
+        }
+        this.settleNestEggs(phaseId, true);
+    }
+
+    // success=true：玩家击碎全部卵囊，首领不回复并虚弱 8 秒；false：到时吞噬剩余卵囊
+    private settleNestEggs(phaseId: string, success: boolean): void {
+        const state = this.nestPhases[phaseId];
+        if (!state || state.settled) return;
+        state.settled = true;
+        for (const m of this.dungeonMechanics.filter(x => x.kind === 'egg' && x.phaseId === phaseId)) {
+            this.removeMechanic(m);
+        }
+        const b = this.dungeonBoss;
+        if (!b || b.hp <= 0) return;
+        if (success) {
+            b.vulnUntil = Math.max(b.vulnUntil, this.clock + 8000);
+            this.spawnFloat('卵囊尽毁 · 巨孽虚弱 8 秒！', b.x, b.y + 140, '#FFD36B', 1.6, 1500);
+            this.spawnShock(b.x, b.y, 320, '#FFD36B', 660);
+            audioMgr.play('upgrade', 0.55, 140);
+            return;
+        }
+        const remain = Math.max(0, state.alive);
+        if (remain <= 0) return;
+        const heal = Math.max(1, Math.min(b.maxHp - b.hp, Math.round(b.maxHp * 0.03 * remain)));
+        b.hp = Math.min(b.maxHp, b.hp + heal);
+        this.redrawBossBar(b);
+        // 每个未摧毁卵囊：攻速提高 5%，第一阶段持续 15 秒，第二阶段持续 20 秒
+        const pct = 0.05 * remain;
+        this.nestHastePct = Math.max(this.clock < this.nestHasteUntil ? this.nestHastePct : 0, pct);
+        this.nestHasteUntil = this.clock + (phaseId === 'p40' ? 20000 : 15000);
+        this.spawnFloat(`巨孽吞噬 ${remain} 枚卵囊 · 回复 ${Math.round(3 * remain)}% 生命`,
+            b.x, b.y + 140, '#FF8A6B', 1.5, 1600);
+        this.spawnShock(b.x, b.y, 300, '#FF6B52', 640);
+        audioMgr.play('hit', 0.55, 140);
+    }
+
+    private settleAllNestOnEnrage(): void {
+        for (const phaseId of Object.keys(this.nestPhases)) {
+            const state = this.nestPhases[phaseId];
+            if (state && !state.settled) this.settleNestEggs(phaseId, false);
+        }
+    }
+
+    // ===== 终焉王座：终焉符印 =====
+    private spawnSigilRound(phaseId: string): void {
+        const b = this.dungeonBoss;
+        if (!b || b.hp <= 0) return;
+        this.sigilPhases[phaseId] = { alive: 2, settled: false };
+        const expiresAt = this.clock + 12000;
+        const positions = [
+            { x: this.W * 0.24, y: this.H * 0.54 },
+            { x: this.W * 0.76, y: this.H * 0.54 },
+        ];
+        for (const p of positions) {
+            this.spawnDungeonMechanic('sigil', -1, 1, { x: p.x, y: p.y, unique: false, phaseId, expiresAt });
+        }
+        this.spawnFloat('终焉符印点亮 · 12 秒内全部摧毁！',
+            this.W / 2, this.H * 0.66, '#FFB3A8', 1.7, 1900);
+        this.spawnShock(b.x, b.y, 320, '#FF7A6B', 660);
+    }
+
+    private triggerSigil(m: DungeonMechanic): void {
+        if (this.ended || this.paused || m.dead) return;
+        const phaseId = m.phaseId || '';
+        const state = this.sigilPhases[phaseId];
+        this.removeMechanic(m);
+        this.spawnShock(m.x, m.y, 220 * K, '#FFD36B', 520);
+        audioMgr.play('hit', 0.5, 100);
+        if (!state || state.settled) return;
+        state.alive = Math.max(0, state.alive - 1);
+        if (state.alive > 0) {
+            this.spawnFloat(`符印摧毁 · 剩余 ${state.alive} 枚`, m.x, m.y + 76, '#FFE7AE', 1.1, 1000);
+            return;
+        }
+        this.settleSigilRound(phaseId, true, false);
+    }
+
+    // success=true：两枚符印全部摧毁，审判被打断；false：超时释放全体压制
+    private settleSigilRound(phaseId: string, success: boolean, byEnrage: boolean): void {
+        const state = this.sigilPhases[phaseId];
+        if (!state || state.settled) return;
+        state.settled = true;
+        for (const m of this.dungeonMechanics.filter(x => x.kind === 'sigil' && x.phaseId === phaseId)) {
+            this.removeMechanic(m);
+        }
+        if (byEnrage) return;
+        const b = this.dungeonBoss;
+        if (success) {
+            if (!b || b.hp <= 0) return;
+            b.vulnUntil = Math.max(b.vulnUntil, this.clock + 10000);
+            this.spawnFloat('审判被打断 · 首领破防 10 秒！', b.x, b.y + 140, '#FFD36B', 1.6, 1500);
+            this.spawnShock(b.x, b.y, 340, '#FFD36B', 680);
+            if (phaseId === 'p25') {
+                this.bossStaggerUntil = Math.max(this.bossStaggerUntil, this.clock + 2000);
+                this.spawnFloat('最终审判反噬 · 首领硬直 2 秒！', b.x, b.y + 180, '#FFE7AE', 1.4, 1400);
+            }
+            audioMgr.play('upgrade', 0.55, 140);
+            return;
+        }
+        // 超时：首领获得 20 秒攻速强化并释放一次全体压制
+        this.sigilHastePct = 0.2;
+        this.sigilHasteUntil = this.clock + 20000;
+        const dmg = Math.max(1, Math.round(this.playerMaxHP() * 0.14));
+        this.spawnFloat('终焉审判降临！', this.player.x, this.player.y + 190, '#FF7A5C', 1.8, 1500);
+        this.spawnShock(this.player.x, this.player.y + 30, 320, '#FF4B3E', 700);
+        this.shake = Math.max(this.shake, 2.4);
+        audioMgr.play('hit', 0.7, 160);
+        if (b && b.hp > 0) this.hurtPlayer(dmg, dmg, b);
+    }
+
+    private settleAllSigilOnEnrage(): void {
+        for (const phaseId of Object.keys(this.sigilPhases)) {
+            const state = this.sigilPhases[phaseId];
+            if (state && !state.settled) this.settleSigilRound(phaseId, false, true);
+        }
     }
 
     // 每个难度收尾出一只首领：100 的倍数超级 BOSS、10 的倍数大 BOSS，其余精英，撞车取更高一级
@@ -2012,24 +3361,26 @@ export class Battle {
         const g = b.barFill;
         const ratio = Math.max(0, Math.min(1, b.hp / b.maxHp));
         g.clear();
-        g.fillColor = hex(b.tier === 'super' ? '#FF2A1A' : b.tier === 'big' ? '#FF6B2B' : '#CC0000');
+        // 血条随剩余血量分段变色：高血量金色 → 中段橙色 → 低血量红色
+        const fillColor = ratio > 0.7 ? '#F2C14E' : ratio > 0.4 ? '#FF8A3D' : '#FF4B3E';
+        g.fillColor = hex(fillColor);
         g.rect(-b.barW / 2, -b.barH / 2, b.barW * ratio, b.barH);
         g.fill();
     }
 
     // ===== 战斗 =====
-    // 怪物至少有一部分身体进入可视区域（世界顶部 = H）后，才可被锁定/命中
-    // 顶部战旗收窄后约遮住 114px，要求露出战旗以下约 100px 身体才算真正看见
+    // 可攻击标准线：怪物原点（脚底）移动到线以下、且横向进入屏内后，才可被锁定/命中。
+    // 线上方仍可入场和移动，但保持不可选中、免伤与入场保护。
     private isMonsterVisible(m: Monster): boolean {
-        const bottom = m.y + (m.staticArt ? 0 : -m.size * 0.22); // 旧图集沿用原判定，不改技能/索敌行为
         const halfW = m.size * 0.5;
-        return bottom < this.H - 214 && m.x + halfW > 0 && m.x - halfW < this.W;
+        return m.y <= this.entryCeilingY()
+            && m.x + halfW > 0 && m.x - halfW < this.W;
     }
 
     private isBossVisible(b: Boss): boolean {
         const dw = b.size;
-        const bottom = b.y + (b.staticArt ? b.artHeight / 2 : dw * 0.2) - b.artHeight / 2;
-        return bottom < this.H - 320 && b.x + dw / 2 > 0 && b.x - dw / 2 < this.W;
+        return !b.dungeonExecution && b.y <= this.entryCeilingY()
+            && b.x + dw / 2 > 0 && b.x - dw / 2 < this.W;
     }
 
     // 入场时长：普通怪 500ms，精英/大 BOSS/超级 BOSS 800ms
@@ -2043,7 +3394,7 @@ export class Battle {
         const elapsed = this.clock - m.spawnAt;
         const p = Math.min(1, elapsed / Math.max(1, m.spawnGuard));
         setOpacity(m.node, Math.round(SPAWN_ALPHA_MIN + (255 - SPAWN_ALPHA_MIN) * p));
-        if (elapsed < m.spawnGuard || !this.isMonsterVisible(m)) return true;
+        if (elapsed < m.spawnGuard || m.y > this.ceilingY()) return true;
         m.spawning = false;
         setOpacity(m.node, 255);
         return false;
@@ -2054,7 +3405,7 @@ export class Battle {
         const elapsed = this.clock - b.spawnAt;
         const p = Math.min(1, elapsed / Math.max(1, b.spawnGuard));
         setOpacity(b.node, Math.round(SPAWN_ALPHA_MIN + (255 - SPAWN_ALPHA_MIN) * p));
-        if (elapsed < b.spawnGuard || !this.isBossVisible(b)) return true;
+        if (elapsed < b.spawnGuard || b.y > this.ceilingY()) return true;
         b.spawning = false;
         setOpacity(b.node, 255);
         return false;
@@ -2067,34 +3418,19 @@ export class Battle {
         return false;
     }
 
-    // 目标优先级：距离人物最近优先；距离接近时血量更低优先（跳过入场中的目标）
-    private nearestTargets(cx: number, cy: number, limit = 8): (Monster | Boss)[] {
-        const all: (Monster | Boss)[] = [];
-        for (const m of this.monsters) if (!m.spawning && this.isMonsterVisible(m)) all.push(m);
-        for (const b of this.bosses) if (!b.spawning && this.isBossVisible(b)) all.push(b);
-        all.sort((a, b) => {
-            const da = (a.x - cx) ** 2 + (a.y - cy) ** 2;
-            const db = (b.x - cx) ** 2 + (b.y - cy) ** 2;
-            if (Math.abs(da - db) > 25) return da - db;
-            return a.hp - b.hp;
-        });
-        return all.slice(0, limit);
-    }
-
     // 普攻刀光：道数由局内卡决定；每道出刀时各自锁最近的、本轮未锁定的怪
     private fireBaseWave(): void {
+        // 标准线内没有可攻击目标时，不生成新一轮普攻刀光。
+        if (!this.hasVisibleTarget()) return;
         // 暴击率 = 爆发「毁灭·暴击」+ 处决刃 + 基础特训爆率
         const critRate = Math.min(0.95, this.cardLvOf('crit') * 0.03 + this.itemLvOf('edge') * 0.08
             + accountCritRateBonus(this.runStatLevels.critRate || 0)
-            + this.petBuff.critRateAdd
-            + (this.rageMode ? rageCritRateBonus(save.matrixLevels.rage.critRate || 0) : 0));
+            + this.petBuff.critRateAdd);
         const isCrit = critRate > 0 && Math.random() < critRate;
         // 刀光道数：基础 2 道 + 裂空卡 + 万刃齐射卡
         const count = Math.max(1, 2 + this.cardLvOf('blades') + this.cardLvOf('volley'));
         const dmg = isCrit ? this.critDamageNow() : BLADE_HIT_DAMAGE * this.accountAttackMult();
         const bossDmg = isCrit ? this.critBossDamageNow() : BLADE_HIT_DAMAGE * this.accountAttackMult();
-        // 大招能量：每轮齐射固定最多 +4，不再按命中怪物数累加，避免高攻速瞬间充满
-        this.addUltEnergy(1);
         let startDelay = 0;
         for (const p of this.pendingShots) startDelay = Math.max(startDelay, p.delay + 20);
         // 同轮齐射共用同一个 claimed 集合实例，保证每道刀光优先锁不同目标
@@ -2112,23 +3448,16 @@ export class Battle {
     // 出刀瞬间各自独立选怪：小怪+首领按距离排序，优先未在本轮被锁定的目标，不够才重复
     private aimAngleForShot(shot: {
         claimed: Set<Monster | Boss>; shotIdx: number;
-    }): number {
-        const cx = this.player.x, originY = this.player.y + 70;
+    }, origin?: { x: number; y: number }): number {
+        const cx = origin?.x ?? this.player.x;
+        const originY = origin?.y ?? this.player.y + 70;
         const list: (Monster | Boss)[] = [];
-        // 目标池用「是否在屏幕内」判定，而不是更严格的 isMonsterVisible（H-214/H-320）：
-        // 后者会把屏幕上方那条带里的怪物/首领排除，导致池子只剩最下面一只、
-        // find 失败后全部回落到 list[0]（整轮刀光打同一只）。这里放宽到整屏。
+        // 所有攻击共用可攻击标准线：线上方或入场保护中的敌人不会被选中。
         for (const m of this.monsters) {
-            if (m.spawning) continue;
-            const halfW = m.size * 0.5;
-            const bottom = m.y - m.size * 0.22;
-            if (bottom < this.H && m.x + halfW > 0 && m.x - halfW < this.W) list.push(m);
+            if (!m.spawning && this.isMonsterVisible(m)) list.push(m);
         }
         for (const b of this.bosses) {
-            if (b.spawning) continue;
-            const dw = b.size;
-            const bottom = b.y + (b.staticArt ? 0 : dw * 0.2 - b.artHeight / 2);
-            if (bottom < this.H && b.x + dw / 2 > 0 && b.x - dw / 2 < this.W) list.push(b);
+            if (!b.spawning && this.isBossVisible(b)) list.push(b);
         }
         if (!list.length) return Math.PI / 2;
         // 排序参考点固定为「人物出刀点」到目标的距离，而不是刀光当前位置
@@ -2146,56 +3475,71 @@ export class Battle {
         return angle;
     }
 
-    // 发射一道刀气（speedBonus=0 时用标准飞行速度；lane 为同向的横向错位）
-    private fireWave(angle: number, damage: number, pierce: number, bossDamage: number, speedBonus: number, lane = 0): void {
+    // 发射一道刀光：普通攻击、圣剑、战意共用同一飞行、命中与回收链路
+    private fireWave(angle: number, damage: number, pierce: number, bossDamage: number, speedBonus: number,
+        lane = 0, opts: { skill?: 'ult' | 'rage'; origin?: { x: number; y: number } } = {}): boolean {
+        // 最终发射门槛：标准线内无可攻击目标时，普攻与武器技能都不空放。
+        if (!this.hasVisibleTarget()) return false;
+        const skill = opts.skill;
         this.skillPulse = 1;
         if (!Number.isFinite(angle)) angle = Math.PI / 2;
-        // 皮肤穿透加成作用于所有刀光（基础刀光与流派齐射）
-        pierce += this.skinBonus.pierce;
-        // 活动刀光达到上限时回收最老的一道，节点回池，不无上限增长
+        // 达到上限时优先回收普通刀光；全是技能波时才回收最老的一道。
         while (this.bladeWaves.length >= WAVE_ACTIVE_MAX) {
-            const oldest = this.bladeWaves.shift();
-            if (oldest) this.releaseWave(oldest);
+            let removeAt = this.bladeWaves.findIndex(w => !w.skill);
+            if (removeAt < 0) removeAt = 0;
+            const [removed] = this.bladeWaves.splice(removeAt, 1);
+            if (!removed) break;
+            this.releaseWave(removed);
         }
-        // 优先复用刀光池节点
+        // 优先复用飞行体池节点；普通刀光与两把武器技能分别使用自己的贴图
         const pooled = this.wavePool.pop();
         let node: Node;
         let sp: Sprite;
+        const skin = save.skins.selected;
+        const skillFx = skill === 'ult' ? 'ultimate' : 'rage';
+        const waveSf = skill
+            ? (this.sf(`fx/${skin}_${skillFx}`) || this.sf(`fx/default_${skillFx}`))
+            : this.sf(`fx/${skin}_slash`);
         if (pooled) {
             node = pooled.node;
             sp = pooled.sprite;
             node.active = true;
             node.setScale(1, 1, 1);
-            sp.spriteFrame = this.sf(`fx/${save.skins.selected}_slash`);
+            sp.enabled = true;
+            sp.spriteFrame = waveSf;
         } else {
-            node = mkNode(this.waveLayer, 'Wave');
-            sp = mkSprite(node, this.sf(`fx/${save.skins.selected}_slash`), 0, 0, 91 * K, 91 * K);
+            node = mkNode(this.waveLayer, skill ? 'SkillWave' : 'Wave');
+            sp = mkSprite(node, waveSf, 0, 0, WEAPON_LEN, WEAPON_LEN);
             if (this.fxMat) sp.customMaterial = this.fxMat;
         }
-        // 原版刀波绘制尺寸 88（390px 画布），按 K 换算约 163；此处用 91 让刀光更实更厚
-        sp.color = hex('#FFFFFF', 255);
-        // 刀势·宽度：只放大刀光视觉体积，不改判定伤害
-        const wScale = 1 + this.cardLvOf('width') * 0.12;
+        // 宽度卡只放大人物刀光；技能保持自身素材的原有尺寸比例。
+        const fxScale = (skill === 'ult' ? ULT_WAVE_SCALE : skill === 'rage' ? RAGE_WAVE_SCALE : 1)
+            * GD.skinWeaponLength(skin);
+        const wScale = (skill ? 1 : 1 + this.cardLvOf('width') * 0.12) * fxScale;
         node.setScale(wScale, wScale, 1);
-        const ox = Math.cos(angle) * 26 * K - Math.sin(angle) * lane;
-        const oy = Math.sin(angle) * 26 * K + Math.cos(angle) * lane;
-        const x = this.player.x + ox;
-        const y = this.player.y + 70 + oy;
+        // 锚点：0.5=图案中心，旋转与缩放都绕该点；非 0.5 时按比例偏移贴图
+        const anchorShiftY = (0.5 - WEAPON_ANCHOR_Y) * WEAPON_LEN * fxScale;
+        if (sp.node) sp.node.setPosition(0, anchorShiftY, 0);
+        sp.enabled = true;
+        sp.color = hex('#FFFFFF', 255);
+        const origin = opts.origin || this.skillShotOrigin(angle);
+        const x = origin.x - Math.sin(angle) * lane;
+        const y = origin.y + Math.cos(angle) * lane;
         node.setPosition(x, y, 0);
-        const speedMult = 1 + this.skinBonus.waveSpeed;
-        const speed = (900 + speedBonus) * K * speedMult;
-        // 射程：皮肤范围 + 控场「范围」卡；速度加快时同步缩短存活时间，保持射程不变
-        const rangeMult = (1 + this.skinBonus.range) * (1 + this.cardLvOf('range') * 0.08);
+        const { speed, life } = this.skillShotFlight(speedBonus);
         this.bladeWaves.push({
             node, sprite: sp, x, y,
             vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
-            angle, life: Math.round(1000 * rangeMult / speedMult), pierce, bossDamage,
+            angle, life,
+            pierce, bossDamage,
             prevX: x, prevY: y,
             damage, hitMonsters: new Set(), hitBosses: new Set(),
             bounces: this.cardLvOf('frostBounce'),
             lastHitSlowed: false,
+            skill,
         });
         // 残影斩已随觉醒页移除：不再追加额外刀光
+        return true;
     }
 
     // 点到线段的最短距离平方：刀波按飞行轨迹扫掠判定，而不是只看当前帧位置
@@ -2219,12 +3563,15 @@ export class Battle {
             const w = this.bladeWaves[i];
             w.x += w.vx * dtMs / 1000;
             w.y += w.vy * dtMs / 1000;
-            const drawX = w.x - Math.cos(w.angle) * align.offset * K;
-            const drawY = w.y - Math.sin(w.angle) * align.offset * K;
+            const slashOffset = w.skill ? 0 : align.offset * K;
+            const drawX = w.x - Math.cos(w.angle) * slashOffset;
+            const drawY = w.y - Math.sin(w.angle) * slashOffset;
             w.node.setPosition(drawX, drawY, 0);
-            // align.rotation 是贴图弧口（凹面）朝向；刀锋（凸面）与弧口相反，
-            // 因此再转 180°，保证凸面朝飞行方向、凹口朝向人物侧
-            w.node.angle = (w.angle - align.rotation + Math.PI) * 180 / Math.PI;
+            // 普通刀光使用弧口校准；圣剑素材有独立的固有朝向，战意沿用旋转方向。
+            w.node.angle = w.skill === 'ult'
+                ? Math.atan2(w.vy, w.vx) * 180 / Math.PI - 90 + this.ultSpriteAngle()
+                : (w.angle - align.rotation + Math.PI) * 180 / Math.PI;
+            w.life -= dtMs;
             // 命中判定：用逻辑位置的上一帧→当前帧扫掠，同时覆盖脚底与身体中心两个圆心
             for (let j = this.monsters.length - 1; j >= 0 && w.life > 0 && w.pierce > 0; j--) {
                 const m = this.monsters[j];
@@ -2241,7 +3588,8 @@ export class Battle {
                     w.hitMonsters.add(m);
                     if (this.clock < m.slowUntil) w.lastHitSlowed = true;
                     this.tryChillMonster(m);
-                    killed += this.damageMonsterAt(j, w.damage * this.pierceHitScale(hitIndex));
+                    if (w.skill === 'ult') this.applyUltSlow(m);
+                    killed += this.damageMonsterAt(j, w.damage * this.pierceHitScale(hitIndex), !!w.skill);
                     w.pierce--;
                     // 穿透耗尽后只停止造成伤害，刀光继续飞完剩余射程，保证高攻速下能看清多道
                     if (w.pierce <= 0) w.pierce = 0;
@@ -2256,7 +3604,8 @@ export class Battle {
                     w.hitBosses.add(b);
                     if (this.clock < b.slowUntil) w.lastHitSlowed = true;
                     this.tryChillBoss(b);
-                    bossKilled += this.damageBossAt(j, w.bossDamage * this.pierceHitScale(hitIndex));
+                    if (w.skill === 'ult') this.applyUltSlow(b);
+                    bossKilled += this.damageBossAt(j, w.bossDamage * this.pierceHitScale(hitIndex), !!w.skill);
                 }
             }
             // 刀光可以打掉射手弹丸：弹丸体积小，拦截不消耗穿透
@@ -2339,8 +3688,8 @@ export class Battle {
             if (s.delay <= 0) {
                 // 每道刀光出刀瞬间各自锁最近的、本轮未锁定的怪，按目标方向发射
                 const angle = this.aimAngleForShot(s);
-                this.fireWave(angle, s.damage, 1 + this.cardLvOf('pierce'), s.bossDamage, 0, s.lane);
-                audioMgr.play('slash', 0.5, 45);
+                const fired = this.fireWave(angle, s.damage, 1 + this.cardLvOf('pierce'), s.bossDamage, 0, s.lane);
+                if (fired) audioMgr.play('slash', 0.5, 45);
                 this.pendingShots.splice(i, 1);
                 i--;
             }
@@ -2419,22 +3768,26 @@ export class Battle {
         g.fill();
     }
 
-    // 皮肤攻击加成对所有刀光/技能伤害生效；旧怒气机制已迁入暴击卡
+    // 皮肤仅改变外观，不再提供战斗属性加成。
     private runDamageMult(): number {
-        return 1 + this.skinBonus.atk;
+        return 1;
     }
 
-    private damageMonsterAt(index: number, damage: number): number {
+    private damageMonsterAt(index: number, damage: number, weaponSkill = false): number {
         const m = this.monsters[index];
-        if (!m || m.spawning) return 0;
+        if (!m || m.spawning || !this.isMonsterVisible(m)) return 0;
         // 处决：血量低于 25% 的怪被任意伤害命中时直接斩杀
         if (this.cardLvOf('execute') > 0 && m.hp > 0 && m.hp <= m.maxHp * 0.25) {
             this.spawnFloat('处决', m.x, m.y + m.size * 0.42, '#FF8BD0', 1, 520);
             this.killMonsterAt(index);
             return 1;
         }
-        // 刀光伤害 × 难度倍率 × 皮肤加成 × 狂暴 1.5 倍伤害，统一取整保证伤害飘字可读
-        damage = Math.max(1, Math.round(damage * this.diffScale() * this.runDamageMult() * this.rageDamageMult()));
+        // 圣剑/战意只在各自刀光的基础伤害中结算武器属性；此处保留副本技能增伤。
+        if (weaponSkill && this.clock < this.wuBuffUntil) damage = Math.round(damage * 1.25);
+        const eliteMult = m.tier === 'normal' ? 1 : 1 + this.petBuff.eliteDamagePct;
+        damage = Math.max(1, Math.round(damage * this.diffScale() * this.runDamageMult() * eliteMult));
+        // 试炼钟破势：易伤期间受到的伤害提高 15%
+        if (this.clock < m.vulnUntil) damage = Math.max(1, Math.round(damage * 1.15));
         // 飘字按实际扣血显示，击杀时只显示死前剩余血量
         const shown = Math.max(0, Math.min(damage, m.hp));
         if (shown > 0) this.addMerit(shown);
@@ -2454,14 +3807,11 @@ export class Battle {
         const m = this.monsters[index];
         if (!m) return;
         audioMgr.play('kill', 0.6, 90);
-        // 击杀经验：普通 1、精英 3、BOSS 6、超级 BOSS 12
-        this.gainXp(GD.xpForTier(m.tier));
+        // 击杀经验：普通 1、精英 3、BOSS 6、超级 BOSS 12；演武残影不掉落经验奖励
+        if (m.tag !== 'shadow') this.gainXp(GD.xpForTier(m.tier));
         if (m.kind && m.kind !== 'normal') this.runSpecialKills++;
-        // 2D 假布娃娃：把原怪隐藏，4 块骨骼用 Box2D 散开 + 关节约束
-        const sut = m.sprite.node.getComponent(UITransform);
-        const aw = sut ? sut.width : m.artSize;
-        const ah = sut ? sut.height : m.artHeight;
-        this.playRagdoll(m.node, m.x, m.y, aw, ah, m.tier, 0, -40, true);
+        // 不再生成几何布娃娃；原怪节点直接隐藏并回池，保留能量碎光与分裂逻辑。
+        this.releaseMobNode(m.node, m.sprite);
         for (let j = 0; j < 6; j++) {
             this.spawnBlood(
                 m.x, m.y,
@@ -2470,10 +3820,6 @@ export class Battle {
                 600,
             );
         }
-        // 能量按怪物最大血量折算：难度越高、档位越高，单次收益越大
-        const energy = this.energyGain(m.maxHp);
-        this.addEnergy(energy);
-        this.orbs.push({ node: this.makeOrb(m.x, m.y), x: m.x, y: m.y, value: energy, age: 0, vanish: 0, vanishDur: 0 });
         // 分裂体：死亡时左右各分出一只更小更脆的小体，小体不再二次分裂
         if (m.behavior === 'splitter' && !m.splitChild) {
             this.spawnSplitChild(m, -1);
@@ -2510,118 +3856,6 @@ export class Battle {
             node, sprite, frames: list, idx: 0, timer: 0, interval,
             elapsed: 0, total: interval * list.length + fadeDur, fadeDur,
             tilt, baseY: sprite.node.position.y, sink, poolable,
-        });
-    }
-
-    // ===== 2D 假布娃娃：死亡时用 2D 物理引擎把怪拆成 4 块散落 =====
-    // 依赖 Box2D 模块已启用（physics-2d-box2d），Canvas 自动挂 Physics2D
-    private playRagdoll(
-        node: Node, x: number, y: number, artW: number, artH: number,
-        tier: string, vx = 0, vy = 0, poolable = false,
-    ): void {
-        if (this.ragdolls.length >= RAGDOLL_MAX) {
-            // 集中死亡时只保留最近一批 ragdoll，超出直接销毁
-            if (poolable) this.releaseMobNode(node, null as any);
-            else node.destroy();
-            return;
-        }
-        // 隐藏原怪节点（有池的话后续回池，无池则 ragdoll 自己销毁）
-        node.active = false;
-
-        const parent = this.monsterLayer;
-        const h = artH, w = artW;
-
-        // —— 4 块骨骼：头/躯干/手臂/腿 ——
-        const heights = [h * 0.18, h * 0.40, h * 0.22, h * 0.25];
-        const widths  = [w * 0.32, w * 0.48, w * 0.28, w * 0.28];
-        // 相对 torso 中心的初始偏移（y 方向主，因为是俯视角）
-        const offsets = [
-            new Vec2(0,                    heights[1] / 2 + heights[0] / 2 + 2),   // head: 躯干上方
-            new Vec2(0,                    0),                                      // torso: 原点
-            new Vec2(widths[1] / 2 + widths[2] / 2 + 4, 0),                         // arm: 躯干右侧
-            new Vec2(0,                    -heights[1] / 2 - heights[3] / 2 - 2),  // leg: 躯干下方
-        ];
-        // 不同颜色块，俯视角清晰可辨
-        const colors = [
-            hex('#E8524D', 230),  // head 红
-            hex('#4A7BA7', 230),  // torso 蓝
-            hex('#B88B4A', 230),  // arm 棕
-            hex('#6B8E4E', 230),  // leg 绿
-        ];
-
-        const pieces: RagdollPiece[] = [];
-        for (let i = 0; i < 4; i++) {
-            const n = mkNode(parent, 'Rag' + i);
-            n.setPosition(x + offsets[i].x, y + offsets[i].y, 0);
-            const ut = n.addComponent(UITransform);
-            ut.setContentSize(widths[i], heights[i]);
-
-            // 画几何块（无贴图依赖，资源缺失也能显示）
-            const g = n.addComponent(Graphics);
-            g.fillColor = colors[i];
-            g.roundRect(-widths[i] / 2, -heights[i] / 2, widths[i], heights[i], 4);
-            g.fill();
-
-            const rigid = n.addComponent(RigidBody2D);
-            rigid.type = ERigidBody2DType.Dynamic;
-            rigid.gravityScale = 1.3;
-            rigid.linearDamping = 0.35;
-            rigid.angularDamping = 0.55;
-
-            const col = n.addComponent(BoxCollider2D);
-            col.size = new Size(widths[i] * 0.88, heights[i] * 0.88);
-            col.density = 1;
-            col.friction = 0.6;
-            col.restitution = 0.18;
-
-            pieces.push({ node: n, rigid, col, width: widths[i], height: heights[i] });
-        }
-
-        // —— 3 个 HingeJoint2D：neck(head-torso) / shoulder(torso-arm) / hip(torso-leg) ——
-        // 关节直接挂在第一个 piece 的 node 上：body 自动绑定该 node 的 RigidBody2D
-        const pairs: [number, number][] = [[0, 1], [1, 2], [1, 3]];
-        const anchors: [Vec2, Vec2][] = [
-            [new Vec2(0, -heights[0] / 2), new Vec2(0,  heights[1] / 2)],   // neck: head底 / torso顶
-            [new Vec2( widths[1] / 2, 0), new Vec2(-widths[2] / 2, 0)],     // shoulder: torso右 / arm左
-            [new Vec2(0, -heights[1] / 2), new Vec2(0,  heights[3] / 2)],   // hip: torso底 / leg顶
-        ];
-
-        const joints: HingeJoint2D[] = [];
-        for (let k = 0; k < 3; k++) {
-            const [ia, ib] = pairs[k];
-            // 关节挂在 pair[0] 的 node 上，body 自动绑定
-            const j = pieces[ia].node.addComponent(HingeJoint2D);
-            j.connectedBody = pieces[ib].rigid;
-            j.anchor = anchors[k][0];
-            j.connectedAnchor = anchors[k][1];
-            j.enableLimit = true;
-            j.lowerAngle = -Math.PI / 2.2;
-            j.upperAngle =  Math.PI / 2.2;
-            j.collideConnected = false;
-            joints.push(j);
-        }
-
-        // 初始冲量：沿怪物速度方向 + 随机散开，让 4 块一起炸开
-        const dir = new Vec2(
-            (vx || (Math.random() - 0.5) * 60),
-            (vy || -40) - Math.random() * 40,
-        );
-        for (const p of pieces) {
-            const spread = new Vec2(
-                (Math.random() - 0.5) * 70,
-                -Math.random() * 80 - 20,
-            );
-            const totalForce = Vec2.add(dir, spread, new Vec2());
-            p.rigid.applyLinearImpulse(totalForce, new Vec2(), true);
-            p.rigid.angularVelocity = (Math.random() - 0.5) * 420;
-        }
-
-        this.ragdolls.push({
-            pieces, joints,
-            elapsed: 0, total: 2800, fadeDur: 700,
-            baseX: x, baseY: y,
-            floorY: this.fenceTopY + 2,
-            leftX: 8, rightX: this.W - 8,
         });
     }
 
@@ -2681,6 +3915,7 @@ export class Battle {
             slowUntil: 0, frostAt: 0, ultSlowUntil: 0, ultSlowRatio: 0,
             behavior: null, state: 'walk', stateUntil: 0, fireAt: 0, biteAt: 0, splitChild: true,
             spawning: true, spawnAt: this.clock, spawnGuard: SPAWN_GUARD_MOB_MS,
+            stunUntil: 0, vulnUntil: 0,
         };
         this.monsters.push(m);
         const sy = Math.max(this.fenceStopY(footDrop), Math.min(this.ceilingY(), parent.y));
@@ -2776,11 +4011,33 @@ export class Battle {
         persist();
     }
 
-    private damageBossAt(index: number, damage: number): number {
+    private damageBossAt(index: number, damage: number, weaponSkill = false, raw = false): number {
         const b = this.bosses[index];
-        if (!b || b.spawning) return 0;
-        // 与小怪同一规则：难度倍率 × 皮肤加成 × 狂暴 1.5 倍伤害
-        damage = Math.max(1, Math.round(damage * this.diffScale() * this.runDamageMult() * this.rageDamageMult()));
+        if (!b || b.spawning || b.dungeonExecution || !this.isBossVisible(b)) return 0;
+        // raw=true 用于机关按最大生命百分比结算，跳过玩家倍率。
+        if (!raw) {
+            if (weaponSkill && this.clock < this.wuBuffUntil) damage = Math.round(damage * 1.25);
+            damage = Math.max(1, Math.round(damage * this.diffScale() * this.runDamageMult()
+                * (1 + this.petBuff.eliteDamagePct)));
+        }
+        const key = this.dungeonDef()?.key;
+        // 残影演武场：演武残影存活时，首领受到的伤害降低 15%
+        if (key === 'skill_1' && b === this.dungeonBoss
+            && this.countTaggedMonsters('shadow') > 0) {
+            damage = Math.max(1, Math.round(damage * 0.85));
+        }
+        // 兽王围场：每名存活重甲亲卫使首领受到的伤害降低 10%（上限 20%）
+        if (key === 'pet_3' && b === this.dungeonBoss) {
+            const guards = Math.min(2, this.countTaggedMonsters('guard'));
+            if (guards > 0) damage = Math.max(1, Math.round(damage * (1 - guards * 0.1)));
+        }
+        // 禁武秘境：首领阶段仍有禁武碑存活时，技能伤害降低 30%
+        if (key === 'skill_3' && b === this.dungeonBoss && weaponSkill
+            && this.bossStelesAlive() > 0) {
+            damage = Math.max(1, Math.round(damage * 0.7));
+        }
+        // 副本机关易伤：破势/破防/虚弱期间受到的全部伤害提高 15%
+        if (this.clock < b.vulnUntil) damage = Math.max(1, Math.round(damage * 1.15));
         const shown = Math.max(0, Math.min(damage, b.hp));
         if (shown > 0) this.addMerit(shown);
         b.hp -= damage;
@@ -2790,36 +4047,24 @@ export class Battle {
         // BOSS 经验：精英 3、大 BOSS 6、超级 BOSS 12
         this.gainXp(GD.xpForTier(b.tier));
         // 击杀提示统一读 BOSS 自身名字，大 BOSS / 超级 BOSS 不再串用精英图集名
-        const energy = this.energyGain(b.maxHp);
-        this.addEnergy(energy);
         this.bricks += 50;
         this.recordBossCodex(b);
         // 成就事实：BOSS 死亡瞬间记录残血 1% 反杀 / 广告复活后反杀
         const hpRatio = this.playerHP / Math.max(1, this.playerMaxHP());
-        if (this.playerHP > 0 && hpRatio <= 0.01) this.runLowHpBossKill = true;
+        const lowHpKill = this.playerHP > 0 && hpRatio <= 0.01;
+        if (lowHpKill) this.runLowHpBossKill = true;
         if (this.reviveAdUsed) this.runAdReviveBossKill = true;
         this.spawnFloat(this.stageConfig
-            ? `${b.name}击杀！能量+${GD.formatNum(energy)}`
-            : `${b.name}击杀！+50军资 · 能量+${GD.formatNum(energy)}`,
+            ? `${b.name}击杀！`
+            : `${b.name}击杀！+50军资`,
         b.x, b.y + 60, '#FFC857', 1.5, 1500);
         this.spawnShock(b.x, b.y, 300, '#FFC857', 600);
-        // 宝箱：仅精英/大 BOSS/超级 BOSS 按级别概率掉落，越高级概率与品质越高。
-        const chestBonus = 0;
-        const baseDrop = b.tier === 'super' ? 1 : b.tier === 'big' ? 0.7 : 0.35;
-        const dropChance = Math.min(1, baseDrop + chestBonus);
-        // 并发上限：极端连续击杀时暂停掉落，避免瞬时堆出大量宝箱节点
-        if (Math.random() < dropChance && this.chests.length < CHEST_MAX) {
-            this.chests.push({
-                node: this.makeChest(b.x, b.y, b.tier, 'energy'),
-                x: b.x, y: b.y, age: 0, tier: b.tier, kind: 'energy',
-            });
-        }
         // 饰品独立判定、独立外观：精英 18% / 大 BOSS 45% / 超级 BOSS 必掉
         const itemChance = b.tier === 'super' ? 1 : b.tier === 'big' ? 0.45 : 0.18;
         if (Math.random() < itemChance && this.chests.length < CHEST_MAX) {
             this.chests.push({
-                node: this.makeChest(b.x + 28, b.y + 12, b.tier, 'item'),
-                x: b.x + 28, y: b.y + 12, age: 0, tier: b.tier, kind: 'item',
+                node: this.makeChest(b.x + 28, b.y + 12, b.tier),
+                x: b.x + 28, y: b.y + 12, age: 0, tier: b.tier,
             });
         }
         // 精英图集 5×4 没有独立死亡行，用末段 5 帧放慢播放，并缓慢倒向一侧后淡出
@@ -2837,8 +4082,13 @@ export class Battle {
         }
         if (b.bar && b.bar.isValid) b.bar.destroy();
         this.bosses.splice(index, 1);
-        // 章末指定 BOSS 死亡立即通关；普通关仍需清完最后一波
-        if (this.stageConfig?.def.bossKey === `${b.tier}_${b.elite}`) {
+        if (this.dungeonBoss === b) this.dungeonBoss = null;
+        // 章末指定 BOSS / BOSS 副本死亡立即通关；普通关仍需清完最后一波。
+        // 灰烬兽栏/霜牙兽穴/残影演武场先清完首领召唤的猎犬或残影，再由波次结算通关。
+        const dungeonKey = this.dungeonDef()?.key;
+        const scriptedDungeon = dungeonKey === 'pet_1' || dungeonKey === 'pet_2' || dungeonKey === 'skill_1';
+        if (this.isBossDungeon()
+            || (!scriptedDungeon && this.stageConfig?.def.bossKey === `${b.tier}_${b.elite}`)) {
             this.endStage(true, 'boss');
             return 1;
         }
@@ -2871,7 +4121,6 @@ export class Battle {
         // 军资计数：每只怪 1 点，旧碎骨之握已迁入吸血卡
         this.bricks += count;
         this.runRawKills += count;
-        if (this.rageMode) this.runRageKills += count;
         if (!this.stageConfig) save.totalKills += count;
         // 单局首次达到 30 杀时触发一次慢动作，本局后续不再重复
         if (!this.runSlowMoDone && this.runRawKills >= 30) {
@@ -2880,23 +4129,132 @@ export class Battle {
         }
     }
 
-    // 技能强度：只放大招伤害，不改普攻/血量曲线
-    private skillPowerMult(): number {
-        return 1 + this.cardLvOf('warcry') * 0.1;
-    }
-
-    // 固定攻击点数折算为普攻与大招倍率；0 级保持原伤害。
+    // 固定攻击点数（特训 + 成长页奖励）折算为普攻与技能倍率；无加成时保持原伤害。
     private accountAttackMult(): number {
-        return (ACCOUNT_BASE_ATTACK + accountAttackBonus(this.runStatLevels.attack || 0))
+        return (ACCOUNT_BASE_ATTACK + accountAttackBonus(this.runStatLevels.attack || 0)
+            + (save.growthAttackBonus || 0))
             / ACCOUNT_BASE_ATTACK
             * (1 + this.petBuff.atkPct);
     }
 
-    // 灭杀流派：暴击伤害与首领暴击倍率（基础 2 倍 + 毁灭卡 + 基础特训爆伤）
+    // ===== 宠物战斗宿主：目标与伤害均复用本局现有结算 =====
+    playerDamageMult(): number {
+        return this.accountAttackMult();
+    }
+
+    get playerX(): number { return this.player.x; }
+    get playerY(): number { return this.player.y; }
+
+    // 局内宠物站位：贴在圣剑（左）与战意（右）按钮的左上/右上角。
+    petHudSlotPosition(index: number): { x: number; y: number } {
+        const s = Math.min(1, Math.max(0.72, this.W / 720));
+        const btnSize = Math.round(88 * s);
+        const hitSize = btnSize + 16;
+        const gap = Math.min(Math.round(138 * s), Math.floor(this.W / 2 - hitSize / 2 - 12));
+        const corner = Math.round(52 * s);
+        const btnCy = GROUND_Y + HERO_RING_CY + btnSize / 2 + this.battleStageLift()
+            - Math.round(SKILL_BTN_DROP * s);
+        const leftX = this.W / 2 - gap;
+        const rightX = this.W / 2 + gap;
+        const slots = [
+            { x: leftX - corner, y: btnCy + corner },
+            { x: leftX + corner, y: btnCy + corner },
+            { x: rightX - corner, y: btnCy + corner },
+            { x: rightX + corner, y: btnCy + corner },
+        ];
+        return slots[Math.max(0, Math.min(slots.length - 1, Math.floor(index)))];
+    }
+
+    petTargets(): PetTarget[] {
+        const monsters = this.monsters.filter(m => !m.spawning && this.isMonsterVisible(m));
+        const bosses = this.bosses.filter(b => !b.spawning && !b.dungeonExecution && this.isBossVisible(b));
+        const targets = ([] as PetTarget[]).concat(monsters, bosses);
+        for (const t of targets) t.maxHp = (t as Monster | Boss).maxHp;
+        return targets;
+    }
+
+    damagePetTarget(target: PetTarget, rawDamage: number): PetDamageResult {
+        if (this.ended) return { killed: false, boss: false };
+        const bossIndex = this.bosses.indexOf(target as Boss);
+        if (bossIndex >= 0) {
+            return { killed: this.damageBossAt(bossIndex, rawDamage) > 0, boss: true };
+        }
+        const monsterIndex = this.monsters.indexOf(target as Monster);
+        if (monsterIndex >= 0) {
+            return { killed: this.damageMonsterAt(monsterIndex, rawDamage) > 0, boss: false };
+        }
+        return { killed: false, boss: false };
+    }
+
+    slowPetTarget(target: PetTarget, durationMs: number): void {
+        const until = this.clock + Math.max(0, durationMs);
+        const actual = target as Monster | Boss;
+        actual.slowUntil = Math.max(actual.slowUntil || 0, until);
+        actual.frostAt = this.clock;
+    }
+
+    stunPetTarget(target: PetTarget, durationMs: number): void {
+        if (this.ended || target.dungeonExecution) return;
+        const isBoss = this.bosses.indexOf(target as Boss) >= 0;
+        // 首领只吃很短的震慑，避免覆盖副本机制与节奏。
+        const duration = isBoss ? Math.min(450, durationMs) : durationMs;
+        const actual = target as Monster | Boss;
+        actual.stunUntil = Math.max(actual.stunUntil || 0, this.clock + Math.max(0, duration));
+    }
+
+    healPlayerByPet(percent: number): number {
+        if (this.ended) return 0;
+        const maxHp = this.playerMaxHP();
+        const before = this.playerHP;
+        this.playerHP = Math.min(maxHp, before + Math.max(1, maxHp * Math.max(0, percent)));
+        return this.playerHP - before;
+    }
+
+    grantPetGold(level: number): number {
+        if (this.ended) return 0;
+        const amount = 2 + Math.floor(Math.max(1, level) / 4);
+        save.totalGold += amount;
+        save.lifetimeGold += amount;
+        persist();
+        return amount;
+    }
+
+    recordPetKills(normal: number, boss: number): void {
+        if (normal <= 0 && boss <= 0) return;
+        this.registerKill(normal + boss);
+        this.rewardRunKills(normal, boss);
+        this.checkDeath();
+    }
+
+    petFloat(text: string, x: number, y: number, color: string, scale = 0.9): void {
+        if (text) this.spawnFloat(text, x, y, color, scale, 850);
+    }
+
+    onPetAliveChanged(): void {
+        const oldMax = Math.max(1, this.playerMaxHP());
+        this.petBuff = this.computePetBuffs();
+        const newMax = Math.max(1, this.playerMaxHP());
+        if (newMax < oldMax) this.playerHP = Math.min(this.playerHP, newMax);
+        this.refreshHud();
+    }
+
+    isBattleEnded(): boolean {
+        return this.ended;
+    }
+
+    petFxMaterial(): Material | null {
+        return this.fxMat;
+    }
+
+    // 兽王围场「兽血」：人物与出战宠物攻速 +20%，不叠加
+    petHasteMult(): number {
+        return this.clock < this.drumBuffUntil ? 1.2 : 1;
+    }
+
+    // 暴击伤害与首领暴击倍率（基础 2 倍 + 毁灭卡 + 基础特训爆伤）
     private critDamageNow(): number {
         return (2 + this.cardLvOf('crit') * 0.1
-            + accountCritDamageBonus(this.runStatLevels.critDamage || 0)
-            + (this.rageMode ? rageCritDamageBonus(save.matrixLevels.rage.critDamage || 0) : 0))
+            + accountCritDamageBonus(this.runStatLevels.critDamage || 0))
             * this.accountAttackMult();
     }
 
@@ -2904,360 +4262,139 @@ export class Battle {
         return this.critDamageNow();
     }
 
-    // 狂暴攻击与原狂暴伤害同区相乘；只在狂暴持续期间生效。
-    private rageDamageMult(): number {
-        return (this.rageMode ? RAGE_DAMAGE_MULT * (1 + rageAttackBonus(save.matrixLevels.rage.attack || 0)) : 1);
+    // 圣剑/战意技能刀光：出手时锁定各自的攻击、爆率与爆伤。
+    // 通用特训、宠物和局内暴击卡仍可生效，两把武器不串用对方的矩阵属性。
+    private weaponSkillDamage(kind: 'ult' | 'rage'): number {
+        const isUlt = kind === 'ult';
+        const weaponLv = (key: string): number => save.matrixLevels[kind]?.[key] || 0;
+        const critRateBonus = isUlt
+            ? ultCritRateBonus(weaponLv('critRate'))
+            : rageCritRateBonus(weaponLv('critRate'));
+        const critDamageBonus = isUlt
+            ? ultCritDamageBonus(weaponLv('critDamage'))
+            : rageCritDamageBonus(weaponLv('critDamage'));
+        const critRate = Math.min(0.95, this.cardLvOf('crit') * 0.03
+            + this.itemLvOf('edge') * 0.08
+            + accountCritRateBonus(this.runStatLevels.critRate || 0)
+            + this.petBuff.critRateAdd
+            + critRateBonus);
+        const isCrit = Math.random() < critRate;
+        const critMult = isCrit
+            ? 2 + this.cardLvOf('crit') * 0.1
+                + accountCritDamageBonus(this.runStatLevels.critDamage || 0)
+                + critDamageBonus
+            : 1;
+        const attackMult = 1 + (isUlt
+            ? ultAttackBonus(weaponLv('attack'))
+            : rageAttackBonus(weaponLv('attack')));
+        const cardDamageMult = weaponSkillDamageCardMult(kind, this.cardLvOf('rageExtend'));
+        return BLADE_HIT_DAMAGE * WEAPON_SKILL_DAMAGE_MULT * this.accountAttackMult()
+            * attackMult * cardDamageMult * critMult;
     }
 
-    private ultDamageMult(): number {
-        return 1 + ultAttackBonus(save.matrixLevels.ult.attack || 0);
+    private weaponSkillInterval(kind: 'ult' | 'rage'): number {
+        return weaponSkillIntervalMs(kind, save.matrixLevels[kind]?.haste || 0,
+            kind === 'ult' ? this.cardLvOf('holySwordCd') : 0);
     }
 
-    // 人物本体短闪：0.18 秒，只在头像遮罩内提亮；大招/狂暴各自计时，互不覆盖
-    private flashPlayer(source: 'ult' | 'rage'): void {
-        if (source === 'ult') this.flashUltMs = 180;
-        else this.flashRageMs = 180;
-        if (this.playerFlashOp) this.playerFlashOp.opacity = 110;
+    // 普通刀光的出刀点：从人物身前沿出手方向偏移 26px。
+    private skillShotOrigin(angle: number): { x: number; y: number } {
+        return {
+            x: this.player.x + Math.cos(angle) * 26 * K,
+            y: this.player.y + 70 + Math.sin(angle) * 26 * K,
+        };
     }
 
-    // 技能自转：方向每次随机（正/反），角速度在 720~1080 度/秒内随机
-    private randomSpinSpeed(): number {
-        const dir = Math.random() < 0.5 ? -1 : 1;
-        return dir * (SKILL_SPIN_MIN + Math.random() * (SKILL_SPIN_MAX - SKILL_SPIN_MIN));
+    // 与普通刀光完全一致的速度和射程：只吃控场范围卡，不再受皮肤属性影响。
+    private skillShotFlight(speedBonus = 0): { speed: number; life: number } {
+        const speedMult = 1;
+        const speed = (900 + speedBonus) * K * speedMult;
+        const rangeMult = 1 + this.cardLvOf('range') * 0.08;
+        const life = Math.round(1000 * rangeMult / speedMult);
+        return { speed, life };
     }
 
-    private activateRage(): void {
-        this.rageMode = true;
-        if (!this.stageConfig && !save.ragedOnce) {
-            save.ragedOnce = true;
-            persist();
-        }
-        this.rageTimeLeft = RAGE_DURATION_MS;
-        // 冷却从按下瞬间开始：持续 7 秒，CD 8 秒，结束后只剩 1 秒真空
-        this.rageCooldownUntil = this.clock + RAGE_COOLDOWN_MS;
-        // 开启狂暴回复最大生命 10%，与吸血的高频小回区分定位
-        this.playerHP = Math.min(this.playerMaxHP(), this.playerHP + Math.max(1, Math.round(this.playerMaxHP() * 0.1)));
-        this.shout('狂暴开始', this.skinFxColor());
-        // 不闪屏：只让人物头像短暂亮一下，配合狂暴贴图与地面冲击波
-        this.skillPulse = 1;
-        this.flashPlayer('rage');
-        // 4.2 秒：约 1.9 秒飞到位，随后 2 秒以上缓慢渐隐
-        this.spawnFxPulse(4200);
-    }
-
-    // 狂暴按钮：就绪时点击触发；持续/冷却时只提示
-    private tryManualRage(): void {
-        this.tryActivateRage(false);
-    }
-
-    // 手动 / 自动共用同一套就绪判定：真正释放只在 activateRage 内做一次，
-    // 冷却与持续状态在释放瞬间写入，后续重复调用会直接失败，避免双触发。
-    private tryActivateRage(auto: boolean): boolean {
-        if (this.ended || this.paused) return false;
-        if (this.rageMode) {
-            if (!auto) this.spawnFloat('狂暴中', this.player.x, this.player.y + 180, this.skinFxColor(), 0.9, 700);
-            return false;
-        }
-        const left = this.rageCooldownRemaining();
+    // 手动点击只在本轮等待结束后补射一刀；自动循环与按钮共用同一发射入口。
+    private tryManualWeaponSkill(kind: 'ult' | 'rage'): void {
+        if (this.ended || this.paused) return;
+        const left = Math.max(0, this.weaponSkillTimer[kind]);
         if (left > 0) {
-            if (!auto) this.spawnFloat(`狂暴冷却 ${Math.ceil(left / 1000)}s`,
+            this.spawnFloat(`${kind === 'ult' ? '圣剑' : '战意'} ${(left / 1000).toFixed(1)}s`,
                 this.player.x, this.player.y + 180, '#C9B58E', 0.9, 700);
-            return false;
+            return;
         }
-        this.activateRage();
-        return true;
+        if (this.castWeaponSkill(kind)) this.weaponSkillTimer[kind] = this.weaponSkillInterval(kind);
     }
 
-    private rageCooldownRemaining(): number {
-        return Math.max(0, this.rageCooldownUntil - this.clock);
+    // 圣剑朝向按当前皮肤读取统一配置，只用于飞行表现。
+    private ultSpriteAngle(skin = save.skins.selected): number {
+        return GD.skinUltSpriteAngle(skin);
     }
 
-    // 狂暴按钮进度环：持续时退环，冷却时进环，就绪时满环
+    // 技能从各自 HUD 按钮的图标中心发射；HUD 与 world 同为 Battle 层的直接子节点，
+    // 减去 world 当前位移即可得到刀光逻辑坐标，镜头震动时也不需要额外处理。
+    private weaponSkillOrigin(kind: 'ult' | 'rage'): { x: number; y: number } | undefined {
+        const btn = this.hudRefs[kind === 'ult' ? 'ultBtn' : 'rageBtn'] as Node | undefined;
+        if (!btn || !btn.isValid) return undefined;
+        return {
+            x: btn.position.x - this.world.position.x,
+            y: btn.position.y + SKILL_ICON_CY * this.skillBtnK - this.world.position.y,
+        };
+    }
+
+    private castWeaponSkill(kind: 'ult' | 'rage'): boolean {
+        if (this.ended || this.paused || !this.hasVisibleTarget()) return false;
+        const origin = this.weaponSkillOrigin(kind);
+        const angle = this.aimAngleForShot(
+            { claimed: new Set<Monster | Boss>(), shotIdx: 0 }, origin,
+        );
+        const damage = this.weaponSkillDamage(kind);
+        const pierce = 1 + this.cardLvOf('pierce');
+        const fired = this.fireWave(angle, damage, pierce, damage, 0, 0, { skill: kind, origin });
+        if (fired) audioMgr.play(kind === 'ult' ? 'ult' : 'slash', 0.38, 70);
+        return fired;
+    }
+
+    // 战意按钮环只表示下一道技能刀光的等待进度，不再有持续强化状态。
     private drawRageButton(): void {
         const r = this.hudRefs;
         const g: Graphics = r.rageCdRing;
         if (!g) return;
         g.clear();
-        // 节点已放在图标圆心，以 (0,0) 为圆心；半径与大招共用同一套 k
         const k = this.skillBtnK;
         const radius = this.skillRingR;
         g.lineWidth = Math.max(1.5, 4 * k);
-        g.strokeColor = hex('#2A2420', 220);
+        g.strokeColor = uiHex('#2A2420', 220);
         g.circle(0, 0, radius);
         g.stroke();
-        const active = this.rageMode;
-        const left = this.rageCooldownRemaining();
-        if (active) {
-            const p = Math.max(0, Math.min(1, this.rageTimeLeft / RAGE_DURATION_MS));
+        const left = Math.max(0, this.weaponSkillTimer.rage);
+        if (left > 0) {
+            const p = Math.max(0, Math.min(1, left / this.weaponSkillInterval('rage')));
             g.lineWidth = Math.max(2, 5 * k);
-            g.strokeColor = hex(this.skinFxColor(), 240);
-            this.arcPath(g, radius, Math.PI / 2, Math.PI / 2 - Math.PI * 2 * p);
-            g.stroke();
-        } else if (left > 0) {
-            const p = Math.max(0, Math.min(1, left / RAGE_COOLDOWN_MS));
-            g.lineWidth = Math.max(2, 5 * k);
-            g.strokeColor = hex('#C79A3E', 240);
+            g.strokeColor = uiHex('#C79A3E', 240);
             this.arcPath(g, radius, Math.PI / 2, Math.PI / 2 - Math.PI * 2 * p);
             g.stroke();
         } else {
             g.lineWidth = Math.max(2, 5 * k);
-            g.strokeColor = hex('#FFD36B', 240);
+            g.strokeColor = uiHex('#FFD36B', 240);
             g.circle(0, 0, radius);
             g.stroke();
         }
-        // 就绪辉光：与大招同一套内发光层，就绪时金色、狂暴中跟随皮肤主色
         const gg: Graphics = r.rageIconGlow;
         if (gg) {
             gg.clear();
-            if (active || left <= 0) {
-                const color = active ? this.skinFxColor() : '#FFE066';
-                const steps = 5;
-                for (let i = 0; i < steps; i++) {
-                    const rr = (8 + 30 * (1 - i / steps)) * k;
-                    const aa = Math.round((5 + 20 * (i / steps)) * (active ? 0.75 : 1));
-                    gg.fillColor = hex(color, aa);
-                    gg.circle(0, 0, rr);
-                    gg.fill();
-                }
+            const strength = left > 0 ? 0.45 : 1;
+            const steps = 5;
+            for (let i = 0; i < steps; i++) {
+                const rr = (10 + 34 * (1 - i / steps)) * k;
+                const aa = Math.round((8 + 26 * (i / steps)) * strength);
+                gg.fillColor = uiHex('#FFE066', aa);
+                gg.circle(0, 0, rr);
+                gg.fill();
             }
         }
-        // 图标状态：就绪纯白、冷却灰金、狂暴中跟随皮肤浅色
-        if (r.rageIconArt) {
-            r.rageIconArt.color = hex(active ? this.skinFxLightColor()
-                : left > 0 ? '#8A7A62' : '#FFFFFF');
-        }
-        if (r.rageIconOp) r.rageIconOp.opacity = active ? 235 : (left > 0 ? 150 : 255);
-        if (r.rageDim) r.rageDim.active = !active && left > 0;
-    }
-
-
-    // 狂暴放出：取当前皮肤对应的 fx_rage 贴图，从人物脚下飞向场景中上方，飞行中放大，到位渐隐
-    private spawnFxPulse(life: number): void {
-        const sf = this.sf(`fx/${save.skins.selected}_rage`) || this.sf('fx/default_rage');
-        if (!sf) return;
-        const p = this.playerNode.getPosition();
-        const a = this.avatarNode ? this.avatarNode.getPosition() : { x: 0, y: 0 };
-        const fromX = p.x + a.x;
-        const fromY = p.y + a.y;
-        const d = 220 * K;
-        const node = mkNode(this.skillFxLayer, 'RagePulse', fromX, fromY, d, d);
-        const sp = mkSprite(node, sf, 0, 0, d, d);
-        if (this.fxMat) sp.customMaterial = this.fxMat;
-        // 皮肤专属 fx_rage 贴图保留原图，主色轻染让光环跟皮肤同色
-        sp.color = hex(this.skinFxLightColor(), 255);
-        setOpacity(node, 235);
-        this.fxPulses.push({
-            node, life, maxLife: life, fromX, fromY,
-            spin: this.randomSpinSpeed(), angle: 0,
-        });
-    }
-
-    // 刀光命中积攒终极能量：每命中 1 次 +4（约 25 次命中充满），满 100 后等玩家手动释放
-    private addUltEnergy(n: number): void {
-        // 能量获取：皮肤 + 技能流「充能·能量」+ 专属「充能核心」
-        const bonus = 1 + this.skinBonus.ultCharge
-            + this.cardLvOf('energy') * 0.08
-            + (this.cardLvOf('chargeCore') > 0 ? 0.3 : 0)
-            + ultChargeBonus(save.matrixLevels.ult.haste || 0);
-        this.ultEnergy = Math.min(100, this.ultEnergy + n * 4 * bonus);
-    }
-
-    // 大招：从人物位置放出刀光，飞向画面中央，到达后停住炸开
-    private castUltimate(): void {
-        audioMgr.play('ult', 0.85, 300);
-        this.flashPlayer('ult');
-        this.ultCooldownUntil = this.clock + ULT_COOLDOWN_MS;
-        this.ultEnergy = 0;
-        // 锁链保持静态：释放只做飘字，不再断链/隐藏/碎片，也不震屏
-        this.spawnFloat('大招', this.player.x, this.player.y + 130, this.skinFxColor(), 1.8, 1200);
-        this.spawnUltShot();
-    }
-
-    // 大招刀光：从人物位置直线飞向画面中央，到达后原地炸开
-    private spawnUltShot(): void {
-        if (this.ultShot) { this.ultShot.node.destroy(); this.ultShot = null; }
-        if (this.ultBurst) { this.ultBurst.node.destroy(); this.ultBurst = null; }
-        const sf = this.sf(`fx/${save.skins.selected}_ultimate`) || this.sf('fx/default_ultimate');
-        const p = this.playerNode.getPosition();
-        const a = this.avatarNode ? this.avatarNode.getPosition() : { x: 0, y: 0 };
-        const fromX = p.x + a.x;
-        const fromY = p.y + a.y;
-        // 镜头固定：world 以 (-W/2,-H/2) 偏移，画面中心的世界坐标就是 (W/2,H/2)
-        const tx = this.W / 2;
-        const ty = this.H / 2;
-        let dx = tx - fromX, dy = ty - fromY;
-        const len = Math.sqrt(dx * dx + dy * dy);
-        if (len < 1) { dx = 0; dy = 1; } else { dx /= len; dy /= len; }
-        const d = 150 * K;
-        const node = mkNode(this.skillFxLayer, 'UltShot', fromX, fromY, d, d);
-        if (sf) {
-            const sp = mkSprite(node, sf, 0, 0, d, d);
-            if (this.fxMat) sp.customMaterial = this.fxMat;
-            // 保留皮肤专属大招贴图，用皮肤亮色轻染
-            sp.color = hex(this.skinFxLightColor(), 255);
-            sp.node.angle = this.ultFlightAngle(dx, dy);
-        }
-        setOpacity(node, 220);
-        // 飞行速度按倍率放慢：飞行段视觉时长在原有基础上延长 60%
-        const speed = 950 * K / ULT_FX_TIME_SCALE;
-        this.ultShot = {
-            node, x: fromX, y: fromY, vx: dx * speed, vy: dy * speed,
-            fromX, fromY, tx, ty, life: 3000,
-            spin: this.randomSpinSpeed(), angle: 0,
-        };
-    }
-
-    // 刀尖朝向飞行方向（ultSpriteAngle 已把各皮肤校准到刀尖朝上）
-    private ultFlightAngle(dx: number, dy: number): number {
-        return Math.atan2(dy, dx) * 180 / Math.PI - 90 + this.ultSpriteAngle();
-    }
-
-    // 各皮肤终极图固有朝向不同，逐张校准到「刀尖朝上、手柄朝下」的竖直姿态
-    private ultSpriteAngle(skin = save.skins.selected): number {
-        const map: Record<string, number> = {
-            default: 180,      // 原图刀尖朝下，转 180
-            gapblade: -151,    // 原图刀尖朝左下约 29°
-            stormtongue: -135, // 原图锤头朝左下
-            bloodbind: -130,   // 原图刃尖朝左下
-            ashcrown: -152,    // 原图刀尖朝左下约 28°
-        };
-        return map[skin] ?? 180;
-    }
-
-    // 命中炸开：在撞击点放大刀光并渐隐，同时按释放方向结算前方扇形伤害
-    // spin 沿用飞行段的自转速度，让同一发大招的旋转方向/转速连续，不在炸开瞬间跳变
-    private burstUltimate(x: number, y: number, fromX: number, fromY: number, spin: number): void {
-        if (this.ultBurst) { this.ultBurst.node.destroy(); this.ultBurst = null; }
-        const sf = this.sf(`fx/${save.skins.selected}_ultimate`) || this.sf('fx/default_ultimate');
-        const size = 210 * K;
-        const node = mkNode(this.skillFxLayer, 'UltBurst', x, y, size, size);
-        if (sf) {
-            const sp = mkSprite(node, sf, 0, 0, size, size);
-            if (this.fxMat) sp.customMaterial = this.fxMat;
-            sp.color = hex(this.skinFxLightColor(), 255);
-            sp.node.angle = this.ultFlightAngle(x - fromX, y - fromY);
-        }
-        const op = setOpacity(node, 235);
-        // 炸开存活 620ms → 约 992ms，与飞行段同一倍率延长
-        const burstLife = Math.round(620 * ULT_FX_TIME_SCALE);
-        this.ultBurst = { node, op, life: burstLife, maxLife: burstLife, spin, angle: 0 };
-        this.spawnShock(x, y, 190 * K, this.skinFxColor(), 520);
-        this.spawnShock(x, y, 100 * K, this.skinFxLightColor(), 380);
-        for (let i = 0; i < 16; i++) {
-            const a = Math.random() * Math.PI * 2;
-            const sp = 2.5 + Math.random() * 4.5;
-            this.sparks.push({
-                x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-                life: 360 + Math.random() * 260, maxLife: 620,
-                size: (2 + Math.random() * 3) * K, color: this.skinFxColor(),
-            });
-        }
-        // 扇形以释放瞬间的人物位置为原点，朝画面中央方向展开
-        this.settleUltDamageAt(fromX, fromY, x, y);
-    }
-
-    // 前方扇形伤害：以释放瞬间的人物为原点，朝大招炸开点展开约 120 度，
-    // 范围内的怪物/首领统一走正常扣血、飘字、死亡与奖励结算
-    private settleUltDamageAt(originX: number, originY: number, targetX: number, targetY: number): void {
-        const dmg = BLADE_HIT_DAMAGE * ULT_DAMAGE_MULT * this.skillPowerMult()
-            * this.accountAttackMult() * this.ultDamageMult();
-        const fanAngle = Math.atan2(targetY - originY, targetX - originX);
-        const inFan = (x: number, y: number): boolean => this.inUltFan(originX, originY, fanAngle, x, y);
-        let killed = 0;
-        let bossKilled = 0;
-        for (let i = this.monsters.length - 1; i >= 0; i--) {
-            const m = this.monsters[i];
-            if (m && inFan(m.x, m.y)) {
-                this.applyUltSlow(m);
-                killed += this.damageMonsterAt(i, dmg);
-            }
-        }
-        for (let j = this.bosses.length - 1; j >= 0; j--) {
-            const b = this.bosses[j];
-            if (b && inFan(b.x, b.y)) {
-                this.applyUltSlow(b);
-                bossKilled += this.damageBossAt(j, dmg);
-            }
-        }
-        if (killed + bossKilled > 0) {
-            this.registerKill(killed + bossKilled);
-            this.rewardRunKills(killed, bossKilled);
-            this.checkDeath();
-        }
-    }
-
-    // 飞行推进：到达画面中央立即停住炸开；伤害在炸开时按前方扇形结算
-    private updateUltShot(dtMs: number): void {
-        const u = this.ultShot;
-        if (!u || this.paused || this.ended) return;
-        u.life -= dtMs;
-        const speed = Math.sqrt(u.vx * u.vx + u.vy * u.vy);
-        const remaining = Math.sqrt((u.tx - u.x) ** 2 + (u.ty - u.y) ** 2);
-        const step = speed * dtMs / 1000;
-        if (remaining <= 1 || step >= remaining || u.life <= 0) {
-            u.node.destroy();
-            this.ultShot = null;
-            // 飞行段的自转速度交给炸开段，旋转方向与转速连续
-            this.burstUltimate(u.tx, u.ty, u.fromX, u.fromY, u.spin);
-            return;
-        }
-        const nx = u.x + u.vx * dtMs / 1000;
-        const ny = u.y + u.vy * dtMs / 1000;
-        u.x = nx;
-        u.y = ny;
-        u.node.setPosition(nx, ny, 0);
-        // 释放自转：绕自身中心，按随机角速度连续累计
-        u.angle += u.spin * dtMs / 1000;
-        u.node.angle = u.angle;
-    }
-
-    // 炸开刀光：快速放大并渐隐，结束后销毁
-    private updateUltBurst(dtMs: number): void {
-        const b = this.ultBurst;
-        if (!b || this.paused || this.ended) return;
-        b.life -= dtMs;
-        const p = Math.max(0, Math.min(1, 1 - b.life / b.maxLife));
-        const grow = 1 - (1 - p) * (1 - p);
-        const sc = 0.7 + grow * 2;
-        b.node.setScale(sc, sc, 1);
-        // 收尾用 S 曲线：中段保持亮度，末段平滑归零，不再最后几帧突然消失
-        const fade = Math.max(0, 1 - p * p * (3 - 2 * p));
-        b.op.opacity = Math.round(235 * fade);
-        // 炸开段继续同向自转，随透明度一起收尾，不定格
-        b.angle += b.spin * dtMs / 1000;
-        b.node.angle = b.angle;
-        if (b.life <= 0) {
-            b.node.destroy();
-            this.ultBurst = null;
-        }
-    }
-
-    // 当前皮肤主色：只影响技能特效与光环，不改数值
-    private skinFxColor(): string {
-        const map: Record<string, string> = {
-            default: '#FFD36B',
-            gapblade: '#8FC8FF',
-            stormtongue: '#9DB4FF',
-            bloodbind: '#FF6B6B',
-            ashcrown: '#FFE066',
-        };
-        return map[save.skins.selected] || map.default;
-    }
-
-    private skinFxLightColor(): string {
-        const map: Record<string, string> = {
-            default: '#FFF3C4',
-            gapblade: '#E8F8FF',
-            stormtongue: '#E6ECFF',
-            bloodbind: '#FFC9C0',
-            ashcrown: '#FFF8D6',
-        };
-        return map[save.skins.selected] || map.default;
-    }
-
-    private shout(text: string, color = '#FFC857'): void {
-        this.spawnFloat(text, this.player.x, this.player.y + 130, color, 1.8, 1200);
-        this.spawnShock(this.player.x, this.player.y, Math.max(this.W, this.H) * 0.7, color, 800);
+        if (r.rageIconArt) r.rageIconArt.color = hex('#FFFFFF');
+        if (r.rageIconOp) r.rageIconOp.opacity = 255;
     }
 
     // 血量告急：HUD 层柔和提示，本局只出现一次
@@ -3306,11 +4443,6 @@ export class Battle {
         }
     }
 
-    private addEnergy(amount: number): void {
-        if (amount <= 0) return;
-        this.runEnergyTotal += amount;
-    }
-
     // ===== 经验 / 升级三选一 =====
     private gainXp(amount: number): void {
         if (amount <= 0 || this.ended) return;
@@ -3334,19 +4466,20 @@ export class Battle {
         if (this.cardPicks > 0) this.refreshHud(true);
     }
 
-    // 升级面板只在战斗主循环的安全点弹出，避免在遍历怪物数组时插入 UI
+    // 主循环安全点只自动处理遗物选择；技能三选一必须点击场内宝箱。
     private maybeShowCardChoice(): void {
         if (this.ended || this.paused || this.cardPanel) return;
-        if (this.cardPicks > 0) this.showCardChoice();
-        else if (this.itemPicks > 0) this.showItemChoice();
+        // 待点击的技能宝箱不再阻塞独立的遗物选择。
+        if (this.itemPicks > 0) this.showItemChoice();
     }
 
     private showCardChoice(): void {
         if (this.ended || this.cardPanel) return;
-        const picks = GD.pickCards(this.runLevel, k => this.cardLvOf(k), this.focusSchool, 3,
+        const picks = GD.pickCards(this.runLevel, k => this.cardLvOf(k), 3,
             0, k => this.cardMaxOf(k));
         if (picks.length === 0) {
-            // 所有卡都满级：不弹空面板；若还有待选遗物，继续走饰品面板
+            // 所有卡都满级：不弹空面板，清理对应宝箱；若还有待选遗物，继续走饰品面板。
+            this.clearSkillChests();
             this.cardPicks = 0;
             this.paused = false;
             this.maybeShowCardChoice();
@@ -3359,7 +4492,8 @@ export class Battle {
         this.cardPanel = root;
         const panelW = Math.min(this.W * 0.78, 560);
         const panelH = 292;
-        const panelX = -Math.round(this.W * 0.08);
+        // 横向居中；Y=40 用于把底部刷新按钮与说明也计入后的整体视觉中心对齐屏幕。
+        const panelX = 0;
         const panelY = 40;
         const ov = mkNode(root, 'Panel', panelX, panelY, panelW, panelH);
         mkCard(ov, 0, 0, panelW, panelH, {
@@ -3379,42 +4513,31 @@ export class Battle {
         const fontName = 17;
         const fontEffect = 13;
         const lineEffect = Math.round(fontEffect * 1.4);
-        // 五流派卡面配色：纯色底压暗保证可读，accent 提亮用于色带/边框/光泽
-        const palettes: Record<string, {
-            base: string; panel: string; edge: string; name: string; effect: string;
-            accent: string; band: string;
-        }> = {
-            swarm: { base: '#211A12', panel: '#2B2117', edge: '#725A31', name: UI.text, effect: '#D6C6AE', accent: '#E3B45C', band: '#3A2D1B' },
-            pierce: { base: '#151D22', panel: '#1D2931', edge: '#4D6578', name: UI.text, effect: '#C4D2DE', accent: '#8FB4D9', band: '#243440' },
-            burst: { base: '#251513', panel: '#311B18', edge: '#77433B', name: UI.text, effect: '#E0C4BC', accent: UI.danger, band: '#40221E' },
-            skill: { base: '#1D1724', panel: '#281F32', edge: '#625078', name: UI.text, effect: '#D1C3DE', accent: UI.relic, band: '#332740' },
-            control: { base: '#12211D', panel: '#182C26', edge: '#3E6D5F', name: UI.text, effect: '#BDD5CB', accent: '#6FD9B8', band: '#1E3830' },
-        };
+        // 所有技能卡使用统一的暗金配色。
+        const cardAccent = '#D9B26A';
         let locked = false;
         picks.forEach((def, i) => {
             const x = (i - 1) * step;
             const lv = this.cardLvOf(def.key);
             const maxed = lv >= this.cardMaxOf(def.key);
-            const pal = palettes[def.school] || palettes.swarm;
-            const schoolColor = pal.accent;
             const card = mkNode(ov, 'Card', x, cardY, cardW, cardH);
             const hw = cardW / 2;
             const hh = cardH / 2;
             const ch = Math.max(10, Math.min(14, cardW * 0.09));
             mkCard(card, 0, 0, cardW, cardH, {
-                fill: pal.base, topFill: pal.panel, bottomFill: '#050403',
-                stroke: schoolColor, strokeWidth: 1.5, glow: schoolColor, glowAlpha: 36,
-                radius: ch, accent: schoolColor,
+                fill: '#1B1711', topFill: '#261F16', bottomFill: '#050403',
+                stroke: cardAccent, strokeWidth: 1.5, glow: cardAccent, glowAlpha: 36,
+                radius: ch, accent: cardAccent,
             }).name = 'CardBg';
 
             // 技能图标：与技能大全一致；吸血使用局内专属图标。
             const artKey = def.key === 'lifesteal' ? 'cardLifesteal' : def.key;
             const icon = this.sf(`skill/${artKey}`);
-            if (icon) mkSprite(card, icon, 0, hh - 40, 52, 52);
-            else mkSigil(card, 'bolt', 0, hh - 40, 26, schoolColor, 220);
+            if (icon) mkSkillIcon(card, icon, artKey, 0, hh - 40, SKILL_ICON_SIZE.card);
+            else mkSigil(card, 'bolt', 0, hh - 40, 26, cardAccent, 220);
 
             // 名称 + 等级
-            const name = mkLabel(card, def.name, fontName, pal.name, 0, hh - 78, innerW, 24,
+            const name = mkLabel(card, def.name, fontName, UI.text, 0, hh - 78, innerW, 24,
                 { bold: true, wrap: false });
             name.overflow = Label.Overflow.SHRINK;
             const levelTxt = maxed ? `MAX ${lv}` : `Lv.${lv}/${this.cardMaxOf(def.key)}`;
@@ -3443,10 +4566,10 @@ export class Battle {
                 gg.lineTo(-w, -h + c); gg.lineTo(-w, h - c);
                 gg.close();
             };
-            gg.strokeColor = hex('#FFC857', 26); gg.lineWidth = 9; glowPath(-6); gg.stroke();
-            gg.strokeColor = hex('#FFC857', 48); gg.lineWidth = 5; glowPath(-3); gg.stroke();
-            gg.strokeColor = hex('#FFD36B', 220); gg.lineWidth = 2.5; glowPath(0.8); gg.stroke();
-            gg.strokeColor = hex('#FFE6A8', 150); gg.lineWidth = 1.2; glowPath(2.5); gg.stroke();
+            gg.strokeColor = uiHex('#FFC857', 26); gg.lineWidth = 9; glowPath(-6); gg.stroke();
+            gg.strokeColor = uiHex('#FFC857', 48); gg.lineWidth = 5; glowPath(-3); gg.stroke();
+            gg.strokeColor = uiHex('#FFD36B', 220); gg.lineWidth = 2.5; glowPath(0.8); gg.stroke();
+            gg.strokeColor = uiHex('#FFE6A8', 150); gg.lineWidth = 1.2; glowPath(2.5); gg.stroke();
             glowNode.active = false;
             tap(card, () => {
                 if (locked || this.ended) return;
@@ -3470,17 +4593,22 @@ export class Battle {
             }, this);
         });
 
-        // 刷新：优先消耗已有免费次数，否则消耗本局金币；余额不足时明确置灰。
+        // 只有刷新可能出现当前面板没有的新卡时才允许消耗资源；全卡已展示/满级时直接禁用。
         const hasFreeReroll = this.runRerolls > 0;
-        const canReroll = hasFreeReroll || this.runCoins >= RUN_CARD_REROLL_COINS;
-        const rerollText = hasFreeReroll
-            ? `免费刷新 ×${this.runRerolls}`
-            : `刷新 · ${RUN_CARD_REROLL_COINS} 金币`;
+        const canChangeChoices = GD.hasUnshownCards(this.runLevel, k => this.cardLvOf(k),
+            picks.map(def => def.key), 0, k => this.cardMaxOf(k));
+        const canReroll = canChangeChoices && (hasFreeReroll || save.totalGold >= RUN_CARD_REROLL_COST);
+        const rerollText = !canChangeChoices ? '没有新卡可刷新'
+            : hasFreeReroll ? `免费刷新 ×${this.runRerolls}`
+                : `刷新 · ${RUN_CARD_REROLL_COST} 军资`;
         const rrBtn = mkButton(ov, rerollText, 0, -panelH / 2 - 46, () => {
-            if (locked || this.ended) return;
+            if (locked || this.ended || !canChangeChoices) return;
             if (this.runRerolls > 0) this.runRerolls--;
-            else if (this.runCoins >= RUN_CARD_REROLL_COINS) this.runCoins -= RUN_CARD_REROLL_COINS;
-            else return;
+            else if (save.totalGold >= RUN_CARD_REROLL_COST) {
+                save.totalGold -= RUN_CARD_REROLL_COST;
+                this.runGoldSpent += RUN_CARD_REROLL_COST;
+                persist();
+            } else return;
             this.refreshHud(true);
             if (root.isValid) root.destroy();
             this.cardPanel = null;
@@ -3488,12 +4616,14 @@ export class Battle {
         }, { variant: 'secondary', width: 200, height: 48, fontSize: 17, enabled: canReroll });
         rrBtn.name = 'Rect';
         mkLabel(ov,
-            `本局军资 ${GD.formatNum(this.runCoins)} · 每秒 ${accountCoinsPerSecond(this.runAccountLevel)}`,
+            `当前军资 ${GD.formatNum(save.totalGold)} · 局内升级仅本局生效`,
             13, UI.dim, 0, -panelH / 2 - 82, panelW - 32, 22, { wrap: false });
     }
 
     private openItemRelic(): void {
+        this.runChestsOpened += 1;
         this.itemPicks += 1;
+        audioMgr.play('upgrade', 0.36, 300);
         this.refreshHud(true);
         // 若升级面板正在显示，等选卡结束后再弹；否则在下一帧主循环安全点弹出
         if (!this.cardPanel) this.maybeShowCardChoice();
@@ -3518,7 +4648,9 @@ export class Battle {
         ov.addComponent(BlockInputEvents);
         mkRect(ov, UI.bg, 0, 0, this.W, this.H, 232);
         this.cardPanel = ov;
-        mkSigil(ov, 'book', 0, 442, 26, UI.relic, 220);
+        const relicSf = this.sf('mainicon/relic');
+        if (relicSf) mkSprite(ov, relicSf, 0, 448, 66, 50);
+        else mkSigil(ov, 'book', 0, 442, 26, UI.relic, 220);
         mkLabel(ov, '远 古 遗 物', 42, UI.relic, 0, 390, 600, 60, { bold: true });
         mkLabel(ov, `选择一件局内饰品 · 剩余 ${this.itemPicks} · 最多 3 种，同种最高 3 级`,
             20, UI.muted, 0, 332, 680, 32);
@@ -3541,9 +4673,9 @@ export class Battle {
             mkDivider(card, 0, cardH / 2 - 20, cardW - 52, def.color);
             const gem = mkNode(card, 'RelicGem', 0, 174, 76, 76);
             const g = gem.addComponent(Graphics);
-            g.fillColor = hex(def.color, 34);
+            g.fillColor = uiHex(def.color, 34);
             g.circle(0, 0, 36); g.fill();
-            g.strokeColor = hex(def.color, 110);
+            g.strokeColor = uiHex(def.color, 110);
             g.lineWidth = 1.2; g.circle(0, 0, 35); g.stroke();
             mkSigil(gem, BATTLE_ITEM_SIGILS[key] || 'crown', 0, 0, 42, def.color, 245);
             mkLabel(card, def.name, 25, UI.text, 0, 110, innerW, 38, { bold: true });
@@ -3621,91 +4753,147 @@ export class Battle {
         this.cardPanel = null;
         this.cardPicks = Math.max(0, this.cardPicks - 1);
         this.refreshHud(true);
-        if (this.cardPicks > 0) {
-            this.showCardChoice();
-            return;
-        }
+        // 剩余升级奖励仍以场内宝箱形式等待点击，不在选卡结束后连续自动弹窗。
         this.paused = false;
         this.maybeShowCardChoice();
     }
 
-    // ===== 拾取 =====
-    private makeOrb(x: number, y: number): Node {
-        const n = mkNode(this.pickupLayer, 'Orb', x, y, 24, 24);
-        const g = n.addComponent(Graphics);
-        g.fillColor = hex('#FFE066', 90);
-        g.circle(0, 0, 9);
-        g.fill();
-        g.fillColor = hex('#FFE066', 235);
-        g.circle(0, 0, 6);
-        g.fill();
-        g.strokeColor = hex('#FFFFFF', 150);
-        g.lineWidth = 1.5;
-        g.circle(0, 0, 7.5);
-        g.stroke();
-        return n;
+    // ===== 升级技能宝箱 =====
+    private updateSkillChests(dtMs: number): void {
+        if (this.ended || this.paused || this.cardPanel) return;
+        // cardPicks 是未完成的升级次数；场上每个宝箱各占用一次，剩余次数排队生成。
+        let guard = 0;
+        while (this.cardPicks > this.skillChests.length
+            && this.skillChests.length < SKILL_CHEST_MAX && guard++ < SKILL_CHEST_MAX) {
+            this.spawnSkillChest();
+        }
+        for (const ch of this.skillChests) {
+            ch.age += dtMs;
+            ch.phase += dtMs;
+            if (ch.age >= ch.turnIn) {
+                ch.turnIn = ch.age + 1800 + Math.random() * 1600;
+                const a = Math.random() * Math.PI * 2;
+                const speed = 24 + Math.random() * 26;
+                ch.vx = Math.cos(a) * speed;
+                ch.vy = Math.sin(a) * speed * 0.55;
+            }
+            ch.x += ch.vx * dtMs / 1000;
+            ch.y += ch.vy * dtMs / 1000;
+            // 世界节点使用左下角原点坐标（0~W），不是以屏幕中心为原点。
+            // 宝箱只在屏幕中上段游荡，避开底部成长栏/技能按钮/宠物栏与顶部战旗 HUD。
+            const minX = 64, maxX = this.W - 64;
+            const maxY = this.ceilingY() - 80;
+            const minY = Math.min(Math.max(this.player.y + 280, this.H * 0.58), maxY);
+            if (ch.x < minX || ch.x > maxX) {
+                ch.x = Math.max(minX, Math.min(maxX, ch.x));
+                ch.vx *= -1;
+            }
+            if (ch.y < minY || ch.y > maxY) {
+                ch.y = Math.max(minY, Math.min(maxY, ch.y));
+                ch.vy *= -1;
+            }
+            ch.node.setPosition(ch.x, ch.y, 0);
+            ch.art.setPosition(0, Math.sin(ch.phase / 280) * 5, 0);
+            ch.art.angle = Math.sin(ch.phase / 430) * 3;
+            // 柔和弹出：320ms 内从 0 缩到 1，之后只保留轻微浮动。
+            const t = Math.min(1, ch.age / 320);
+            const c1 = 1.70158;
+            const c3 = c1 + 1;
+            const enter = Math.max(0.01, 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2));
+            ch.art.setScale(enter, enter, 1);
+            ch.haloOp.opacity = Math.round(80 + Math.sin(ch.phase / 240) * 35);
+        }
     }
 
-    private makeChest(x: number, y: number, tier: BossTier, kind: 'energy' | 'item' = 'energy'): Node {
-        const size = kind === 'item' ? 60 : tier === 'super' ? 72 : tier === 'big' ? 64 : 56;
-        const body = kind === 'item' ? '#2B2140' : tier === 'super' ? '#5A3A0E' : tier === 'big' ? '#2E4A5A' : '#6a3418';
-        const lid = kind === 'item' ? '#59417D' : tier === 'super' ? '#C79A2E' : tier === 'big' ? '#4F7C93' : '#A85B24';
-        const edge = kind === 'item' ? '#C9A6FF' : tier === 'super' ? '#FFE066' : tier === 'big' ? '#7FD4FF' : '#D9A05B';
-        const n = mkNode(this.pickupLayer, kind === 'item' ? 'ItemRelic' : 'Chest', x, y, size, size);
+    private spawnSkillChest(): void {
+        const index = this.skillChests.length;
+        const maxY = this.ceilingY() - 80;
+        const minY = Math.min(Math.max(this.player.y + 280, this.H * 0.58), maxY);
+        const x = Math.max(64, Math.min(this.W - 64,
+            this.player.x + (index - 1) * 104));
+        const y = Math.min(maxY, Math.max(minY, this.H * 0.68 + index * 26));
+        // 96×96 的透明热区比箱体略大，手机上更容易点中。
+        const root = mkNode(this.skillChestLayer, 'SkillChest', x, y, 96, 96);
+        const halo = mkNode(root, 'Halo', 0, 0, 86, 86);
+        const hg = halo.addComponent(Graphics);
+        hg.fillColor = uiHex('#FFC857', 28);
+        hg.circle(0, 0, 38);
+        hg.fill();
+        hg.lineWidth = 2;
+        hg.strokeColor = uiHex('#FFE1C5', 120);
+        hg.circle(0, 0, 34);
+        hg.stroke();
+        const haloOp = setOpacity(halo, 120);
+        const art = mkNode(root, 'ChestArt', 0, 0, 88, 76);
+        const chestSf = this.sf('mainicon/chest');
+        if (chestSf) {
+            // 直接使用写实木纹金属宝箱；按贴图有效区域等比缩放，避免箱体变形。
+            const chestW = 86;
+            const chestH = chestSf.rect.width > 0
+                ? chestW * chestSf.rect.height / chestSf.rect.width
+                : 65;
+            mkSprite(art, chestSf, 0, 4, chestW, chestH);
+        } else {
+            // 资源尚未加载完成时保留几何兜底，不影响点击与选卡流程。
+            mkCard(art, 0, -4, 60, 48, {
+                fill: '#A96F1D', topFill: '#F4CF63', bottomFill: '#6E430F',
+                stroke: '#FFE8A3', strokeWidth: 1.8, radius: 6,
+                glow: '#FFD35E', glowAlpha: 58, shadow: false,
+            });
+            mkRect(art, '#E0AD35', 0, 12, 60, 17, 255, 4, '#FFF0AE', 1.2);
+            mkRect(art, '#FFE27A', 0, 1, 10, 15, 255, 2, '#FFF6CF', 1);
+            mkSigil(art, 'crown', 0, -10, 25, '#FFEBB0', 255);
+        }
+        mkLabel(art, '点击开启', 12, '#FFE7AE', 0, -43, 78, 20, { bold: true, wrap: false });
+        const ch: SkillChest = {
+            node: root, art, haloOp, x, y,
+            vx: (Math.random() - 0.5) * 42, vy: 12,
+            age: 0, turnIn: 1200 + Math.random() * 900, phase: Math.random() * 1000,
+        };
+        this.skillChests.push(ch);
+        tap(root, () => {
+            if (this.ended || this.paused || this.cardPanel) return;
+            const idx = this.skillChests.indexOf(ch);
+            if (idx < 0) return;
+            this.skillChests.splice(idx, 1);
+            if (root.isValid) root.destroy();
+            this.paused = true;
+            this.showCardChoice();
+        });
+        this.spawnFloat('升级宝箱', x, y + 62, '#FFD879', 0.9, 900);
+    }
+
+    private clearSkillChests(): void {
+        for (const ch of this.skillChests) if (ch.node.isValid) ch.node.destroy();
+        this.skillChests = [];
+    }
+
+    // ===== 拾取 =====
+    // BOSS 遗物匣使用独立的紫色写实宝箱；资源缺失时保留几何兜底。
+    private makeChest(x: number, y: number, tier: BossTier): Node {
+        const size = 60;
+        const n = mkNode(this.pickupLayer, 'ItemRelic', x, y, size, size);
+        const relicSf = this.sf('mainicon/relic');
+        if (relicSf) {
+            const w = 62;
+            const h = relicSf.rect.width > 0 ? w * relicSf.rect.height / relicSf.rect.width : 47;
+            mkSprite(n, relicSf, 0, 0, w, h);
+            return n;
+        }
+        const body = '#2B2140';
+        const lid = '#59417D';
+        const edge = '#C9A6FF';
         mkCard(n, 0, -4, size - 2, size * 0.77, {
             fill: body, topFill: lid, stroke: edge, strokeWidth: 1.6,
             glow: edge, glowAlpha: 36, radius: 5,
         }).name = 'Rect';
         mkRect(n, lid, 0, size * 0.27, size - 2, size * 0.27, 255, 4, edge, 1);
-        if (kind === 'item') {
-            // 紫色遗物匣使用线性纹章，和金色能量宝箱区分。
-            mkSigil(n, 'book', 0, -3, size * 0.4, '#E4D2FF', 240);
-        } else {
-            mkRect(n, edge, 0, -2, 10, 16, 255, 2);
-        }
+        mkSigil(n, 'book', 0, -3, size * 0.4, '#E4D2FF', 240);
         return n;
     }
 
     private updatePickups(dtMs: number): void {
         const cx = this.player.x, cy = this.player.y;
-        for (let i = this.orbs.length - 1; i >= 0; i--) {
-            const o = this.orbs[i];
-            // 能量球越过战斗区顶部立即回收
-            if (o.y > this.ceilingY()) {
-                o.node.destroy();
-                this.orbs.splice(i, 1);
-                continue;
-            }
-            // 消失动画：快速收缩 + 淡出，收完后金色光爆 + 火星，再销毁
-            if (o.vanish > 0) {
-                o.vanish += dtMs;
-                const p = Math.min(1, o.vanish / o.vanishDur);
-                const s = Math.max(0.01, 1 - p);
-                o.node.setScale(s, s, 1);
-                setOpacity(o.node, Math.round(255 * (1 - p * p)));
-                if (o.vanish >= o.vanishDur) {
-                    this.spawnOrbBurst(o.x, o.y, o.vanishDur <= 120);
-                    o.node.destroy();
-                    this.orbs.splice(i, 1);
-                }
-                continue;
-            }
-            o.age += dtMs;
-            const dx = cx - o.x, dy = cy - o.y;
-            const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-            // 原地停留，靠近才拾取：拾取收缩更快、爆点更亮
-            if (dist < 34 * K) {
-                o.vanish = 1;
-                o.vanishDur = 100;
-                continue;
-            }
-            // 1 秒后自然消失：最后 200ms 收缩，收完再爆
-            if (o.age >= 800) {
-                o.vanish = 1;
-                o.vanishDur = 200;
-                continue;
-            }
-        }
         for (let i = this.chests.length - 1; i >= 0; i--) {
             const ch = this.chests[i];
             ch.age += dtMs;
@@ -3713,12 +4901,9 @@ export class Battle {
             const dx = cx - ch.x, dy = cy - ch.y;
             const dist = Math.sqrt(dx * dx + dy * dy) || 1;
             if (dist < 42 * K) {
-                const tier = ch.tier;
-                const kind = ch.kind;
                 ch.node.destroy();
                 this.chests.splice(i, 1);
-                if (kind === 'item') this.openItemRelic();
-                else this.openChest(tier);
+                this.openItemRelic();
             } else {
                 const step = Math.min(dist, Math.min(900, 160 + (ch.age - 250) * 0.55) * dtMs / 1000 * K);
                 ch.x += dx / dist * step;
@@ -3726,14 +4911,6 @@ export class Battle {
                 ch.node.setPosition(ch.x, ch.y, 0);
             }
         }
-    }
-
-    private openChest(tier: BossTier): void {
-        // 宝箱直接给能量，结算时按 40% 折算军资；品质越高能量越多
-        this.runChestsOpened += 1;
-        const points = tier === 'super' ? 40 : tier === 'big' ? 25 : 15;
-        this.addEnergy(points);
-        this.spawnFloat(`宝箱 · 能量 +${GD.formatNum(points)}`, this.player.x, this.player.y + 120, '#FFC857', 1.25, 1400);
     }
 
     // ===== 底部链条牢笼栅栏 =====
@@ -3891,8 +5068,18 @@ export class Battle {
     }
 
     private ceilingY(): number {
-        // 战斗区顶部不可见边界：低于顶部 HUD 战旗下沿约 20px
+        // 沿用原顶部 HUD 遮挡高度作为战斗区上界；移除战旗底板不改战斗判定。
         return this.H - HUD_BANNER_BLOCK_H - BATTLE_TOP_GAP;
+    }
+
+    // 可攻击标准线；怪物出生与移动上界仍使用 ceilingY，保留线上方的入场空间。
+    private entryCeilingY(): number {
+        return this.ceilingY() - MONSTER_ENTRY_DROP;
+    }
+
+    private bossBarCapY(): number {
+        // BOSS 副本顶部还有 54px 高的狂暴面板；血条连同名称整体下移，避免互相遮挡。
+        return this.ceilingY() - (this.isBossDungeon() ? 108 : 40);
     }
 
     private updateEnemies(dtMs: number): void {
@@ -3905,7 +5092,9 @@ export class Battle {
             const m = this.monsters[i];
             // 入场保护：淡入 + 免疫；结束后才允许起手/开火/啃咬
             const entering = this.updateSpawnEntry(m);
-            const moveScale = this.mobMoveScale(m);
+            // 断闸停顿：机关命中后 1 秒内不移动、不攻击
+            const stunned = this.clock < m.stunUntil;
+            const moveScale = this.mobMoveScale(m) * (stunned ? 0 : 1);
             // 脚底贴图有少量下探，栅栏线按各档图高补偿，避免贴图插进锁链
             const stopY = this.fenceStopY(m.footDrop);
             // 射手停在栅栏后方的固定距离，不参与贴身接触
@@ -3913,7 +5102,7 @@ export class Battle {
             let speedMul = 1;
             const oldY = m.y;
             // 冲撞兵：接近→预备（停步压扁）→冲刺→撞栅栏回气→恢复行走；入场中不启动
-            if (!entering && m.behavior === 'charger') {
+            if (!entering && m.behavior === 'charger' && !stunned) {
                 if (m.state === 'walk') {
                     // 只有还没贴到栅栏时才起手，避免站在栅栏前反复预备
                     if (m.y > stopY + 6 && m.y - stopY <= CHARGE_TRIGGER_DIST * K) {
@@ -3958,7 +5147,7 @@ export class Battle {
             m.node.setPosition(m.x, m.y, 0);
 
             // 射手：到达停靠线后每 2 秒发射一颗慢速弹丸（首次 600ms 后）；入场中不开火
-            if (!entering && m.behavior === 'shooter' && m.y <= holdY + 2) {
+            if (!entering && !stunned && m.behavior === 'shooter' && m.y <= holdY + 2) {
                 if (m.fireAt <= 0) m.fireAt = this.clock + 600;
                 else if (this.clock >= m.fireAt) {
                     this.fireProjectile(m);
@@ -3966,13 +5155,14 @@ export class Battle {
                 }
             }
 
-            const atFence = !entering && m.behavior !== 'shooter' && m.y <= stopY + 2;
+            const atFence = !entering && !stunned && m.behavior !== 'shooter' && m.y <= stopY + 2;
             const atk = atFence ? ((this.clock % 320) / 320) : 0;
             this.updateMonsterFrame(m, atk, moving);
 
-            // 啃咬：贴线后每 BITE_INTERVAL_MS 咬一次；咬前 BITE_WINDUP_MS 挤压前摇
+            // 啃咬：贴线后按关卡间隔攻击；咬前 BITE_WINDUP_MS 挤压前摇
             if (atFence) {
-                if (m.biteAt <= 0) m.biteAt = this.clock + BITE_INTERVAL_MS;
+                const biteInterval = this.biteIntervalMs();
+                if (m.biteAt <= 0) m.biteAt = this.clock + biteInterval;
                 const windupStart = m.biteAt - BITE_WINDUP_MS;
                 const winding = this.clock >= windupStart && this.clock < m.biteAt;
                 if (winding) {
@@ -3982,13 +5172,13 @@ export class Battle {
                     m.node.setScale(1, 1, 1);
                 }
                 if (this.clock >= m.biteAt) {
-                    m.biteAt = this.clock + BITE_INTERVAL_MS;
+                    m.biteAt = this.clock + biteInterval;
                     m.node.setScale(1, 1, 1);
                     if (this.clock >= this.contactInvulnUntil) {
                         // 贴身攻击按档位几何放大，普通怪保持原基础曲线；伤害用独立的 ×1.09/档
                         const baseAtk = 5 + Math.min(10, Math.floor(this.difficulty / 4));
-                        if (this.hurtPlayer(Math.round(baseAtk * (MOB_TIER_ATK[m.tier] || 1) * this.atkScale()),
-                            m.tier === 'boss' ? baseAtk * 1.5 : baseAtk, m)) return;
+                        const mobAtk = Math.round(baseAtk * (MOB_TIER_ATK[m.tier] || 1) * this.atkScale());
+                        if (this.hurtPlayer(mobAtk, mobAtk, m)) return;
                     }
                 }
             } else {
@@ -4000,12 +5190,16 @@ export class Battle {
         for (const b of this.bosses) {
             // 首领同样有入场保护；入场中不进入啃咬节奏
             const entering = this.updateBossEntry(b);
-            const moveScale = this.mobMoveScale(b);
+            if (this.isBossDungeon() && b === this.dungeonBoss) {
+                if (this.updateDungeonBoss(b, entering, dtMs)) return;
+                continue;
+            }
+            const moveScale = this.mobMoveScale(b) * (this.clock < (b.stunUntil || 0) ? 0 : 1);
             // 首领头像包围盒下探约 0.238 倍图宽，抬起同样高度后才不压进锁链
             const stopY = this.fenceStopY(b.footDrop);
             const oldY = b.y;
-            if (b.y > stopY + 1) {
-                const step = b.speed * 0.85 * moveScale * (dtMs / 16.67) * K;
+            if (b.y > stopY + 1 && this.clock >= this.bossStaggerUntil && this.clock >= (b.stunUntil || 0)) {
+                const step = b.speed * 0.85 * moveScale * this.dungeonBossMoveMult(b) * (dtMs / 16.67) * K;
                 b.y = Math.max(stopY, b.y - step);
             }
             if (b.staticArt && oldY > b.y + 0.01) {
@@ -4016,14 +5210,16 @@ export class Battle {
             b.y = Math.max(stopY, Math.min(this.ceilingY(), b.y));
             b.node.setPosition(b.x, b.y, 0);
             // 血条限制在战斗区内，不压顶部战旗和难度文字
-            b.bar.setPosition(b.x, Math.min(b.y + this.bossBarOffset(b.size, b.artHeight, b.staticArt), this.ceilingY() - 40), 0);
+            b.bar.setPosition(b.x, Math.min(b.y + this.bossBarOffset(b.size, b.artHeight, b.staticArt), this.bossBarCapY()), 0);
             this.updateBossFrame(b, b.y > stopY + 1);
             // 首领同样进入啃咬节奏：贴线后 1200ms 一次，咬前 250ms 挤压前摇
-            const atFence = !entering && b.y <= stopY + 2;
+            const atFence = !entering && b.y <= stopY + 2 && this.clock >= this.bossStaggerUntil
+                && this.clock >= (b.stunUntil || 0);
+            const biteInterval = this.dungeonBossBiteInterval(b);
             let biteScaleX = 1;
             let biteScaleY = 1;
             if (atFence) {
-                if (b.biteAt <= 0) b.biteAt = this.clock + BITE_INTERVAL_MS;
+                if (b.biteAt <= 0) b.biteAt = this.clock + biteInterval;
                 const windupStart = b.biteAt - BITE_WINDUP_MS;
                 if (this.clock >= windupStart && this.clock < b.biteAt) {
                     const p = Math.min(1, (this.clock - windupStart) / BITE_WINDUP_MS);
@@ -4035,10 +5231,11 @@ export class Battle {
             }
             b.sprite.node.setScale((b.x < cx ? 1 : -1) * biteScaleX, biteScaleY, 1);
             if (atFence && this.clock >= b.biteAt) {
-                b.biteAt = this.clock + BITE_INTERVAL_MS;
+                b.biteAt = this.clock + biteInterval;
                 if (this.clock >= this.contactInvulnUntil) {
-                    if (this.hurtPlayer(Math.round((10 + Math.min(15, Math.floor(this.difficulty / 2))) * this.atkScale()),
-                        10 + Math.min(15, Math.floor(this.difficulty / 2)), b)) return;
+                    const baseAtk = 10 + Math.min(15, Math.floor(this.difficulty / 2));
+                    const bossAtk = Math.round(baseAtk * this.atkScale());
+                    if (this.hurtPlayer(bossAtk, bossAtk, b)) return;
                 }
             }
         }
@@ -4046,32 +5243,122 @@ export class Battle {
         this.refreshHud();
     }
 
-    // 底线被突破：统一扣血与死亡判定
+    // BOSS 副本专属移动：静止期不下降；狂暴后追踪人物，贴身后进入无敌处决。
+    // 返回 true 表示战斗已结束，调用方应立即停止后续敌人更新。
+    private updateDungeonBoss(b: Boss, entering: boolean, dtMs: number): boolean {
+        if (this.dungeonExecution === b) {
+            this.huntStompUntil = 0;
+            this.clearDungeonDanger();
+            b.dungeonExecution = true;
+            b.x += (this.player.x - b.x) * 0.08;
+            b.y += (this.player.y + 30 - b.y) * 0.12;
+            b.node.setPosition(b.x, b.y, 0);
+            b.bar.setPosition(b.x, Math.min(b.y + this.bossBarOffset(b.size, b.artHeight, b.staticArt),
+                this.bossBarCapY()), 0);
+            this.updateBossFrame(b, false);
+            b.sprite.node.setScale(b.x < this.player.x ? 1 : -1, 1, 1);
+            if (this.clock >= this.dungeonExecutionNextHitAt) {
+                // BOSS 副本急速：负伤狂暴 / 卵囊吞噬 / 符印超时都会加快处决节奏
+                this.dungeonExecutionNextHitAt = this.clock + Math.round(620 / this.dungeonBossHasteMult());
+                this.shake = Math.max(this.shake, 2.8);
+                this.spawnShock(this.player.x, this.player.y + 30, 210, '#FF3B2F', 420);
+                this.spawnBossClaw(this.player.x, this.player.y + 88, -Math.PI / 2, 0.9, true);
+                audioMgr.play('slash', 0.72, 180);
+                audioMgr.play('hit', 0.62, 180);
+                if (this.hurtPlayer(1, 1, b, true)) return true;
+            }
+            return false;
+        }
+        const oldY = b.y;
+        // 硬直期间暂停逼近，让弩炮打断有明确反馈
+        const canMove = !entering && this.dungeonEnraged && this.clock >= this.bossStaggerUntil
+            && this.clock >= (b.stunUntil || 0);
+        if (canMove) {
+            const dx = this.player.x - b.x;
+            const dy = this.player.y + 36 * K - b.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const step = b.speed * 0.95 * this.dungeonBossHasteMult() * (this.clock < b.slowUntil ? 0.5 : 1)
+                * (this.clock < b.ultSlowUntil ? 1 - Math.max(0, Math.min(0.6, b.ultSlowRatio)) : 1)
+                * (dtMs / 16.67) * K;
+            if (dist > 1) {
+                b.x += dx / dist * Math.min(Math.abs(dx), step * 0.8);
+                b.y += dy / dist * Math.min(Math.abs(dy), step);
+            }
+            b.walkPhase += Math.abs(oldY - b.y) / Math.max(70, b.artHeight * 0.3) % 1;
+        }
+        b.x = this.clampToLane(b.x, b.size);
+        b.y = Math.max(this.player.y + 18, Math.min(this.ceilingY(), b.y));
+        b.node.setPosition(b.x, b.y, 0);
+        b.bar.setPosition(b.x, Math.min(b.y + this.bossBarOffset(b.size, b.artHeight, b.staticArt),
+            this.bossBarCapY()), 0);
+        this.updateBossFrame(b, canMove && Math.abs(b.y - oldY) > 0.1);
+        b.sprite.node.setScale(b.x < this.player.x ? 1 : -1, 1, 1);
+
+        if (canMove && !entering && this.clock >= this.dungeonNextWalkFxAt) {
+            this.dungeonNextWalkFxAt = this.clock + 2400;
+            const attackX = this.player.x + (Math.random() - 0.5) * 90;
+            this.spawnBossClaw(attackX, this.player.y + 105, -Math.PI / 2, 0.78, false);
+            this.spawnShock(attackX, this.player.y + 45, 155, '#D84B38', 480);
+            audioMgr.play('slash', 0.46, 240);
+            this.shake = Math.max(this.shake, 1.15);
+        }
+        if (canMove && !entering) {
+            const touchDist = Math.max(74 * K, b.size * 0.27);
+            if (Math.abs(b.x - this.player.x) < touchDist
+                && b.y <= this.player.y + 78 * K) {
+                this.dungeonExecution = b;
+                b.dungeonExecution = true;
+                this.dungeonExecutionNextHitAt = this.clock + 260;
+                this.contactInvulnUntil = 0;
+                this.spawnFloat('BOSS 已近身 · 处决开始', this.player.x, this.player.y + 170,
+                    '#FF4B3E', 2.2, 1800);
+                this.spawnShock(this.player.x, this.player.y + 30, 300, '#FF2A1A', 800);
+                this.shake = Math.max(this.shake, 3);
+            }
+        }
+        return false;
+    }
+
+    // 底线被突破：统一扣血与死亡判定；execution 为副本 BOSS 近身处决，
+    // 绕过普通接触伤害的减伤与 35% 生命上限，但仍走免死符/复活流程。
     private hurtPlayer(dmg: number, atk: number = dmg,
-        attacker: Monster | Boss | null = null): boolean {
-        // 开局护盾期间完全免伤
-        if (this.clock < this.shieldUntil) return false;
-        // 皮肤减伤之外，狂暴期间再减伤 30%
-        let real = Math.max(1, Math.round(dmg * (1 - this.skinBonus.contactResist) * (this.rageMode ? 0.7 : 1)));
-        // 单次接触伤害上限 = 该怪物自身攻击 × 1.5，不改怪物攻击数值
-        const hitCap = Math.max(1, Math.floor(atk * CONTACT_CAP_MULT));
-        if (real > hitCap) real = hitCap;
-        // 再叠一层硬上限：不超过玩家当前血量的 35%，保证满血起至少能挨三下
-        const hpCap = Math.max(1, Math.floor(this.playerHP * CONTACT_HP_CAP_RATIO));
-        if (real > hpCap) real = hpCap;
-        // 首次跌破最大生命 30% 时提示一次；之后回血再跌破也不重复
+        attacker: Monster | Boss | null = null, execution = false): boolean {
+        // 开局护盾期间完全免伤；处决发生在 5 分钟后，不受开局护盾影响。
+        if (!execution && this.clock < this.shieldUntil) return false;
         const maxHp = this.playerMaxHP();
+        let real = execution
+            ? Math.max(1, Math.round(maxHp * 0.22 * (this.nestFury ? 1.2 : 1)))
+            : Math.max(1, Math.round(dmg));
+        if (!execution) {
+            // 单次接触伤害上限 = 该怪物自身攻击 × 1.5，不改怪物攻击数值
+            const hitCap = Math.max(1, Math.floor(atk * CONTACT_CAP_MULT));
+            if (real > hitCap) real = hitCap;
+            // 再叠一层硬上限：不超过玩家当前血量的 35%，保证满血起至少能挨三下
+            const hpCap = Math.max(1, Math.floor(this.playerHP * CONTACT_HP_CAP_RATIO));
+            if (real > hpCap) real = hpCap;
+        }
+        // 首次跌破最大生命 30% 时提示一次；之后回血再跌破也不重复
+        // 普通接触伤害的一部分由存活宠物承担；副本处决不分摊，避免破坏BOSS规则。
+        if (!execution) {
+            const absorbed = this.petCombat.absorbPlayerDamage(real);
+            real = Math.max(0, real - absorbed);
+            if (real <= 0) {
+                this.contactInvulnUntil = this.clock + 500;
+                this.refreshHud();
+                return false;
+            }
+        }
         const wasAbove = this.playerHP > maxHp * 0.3;
         this.playerHP -= real;
         // 锈钉·反伤：承伤后按比例反弹给攻击者（弹幕打玩家不算攻击者，跳过）
-        if (this.petBuff.reflectRate > 0 && attacker) {
+        if (!execution && this.petBuff.reflectRate > 0 && attacker) {
             const reflectDmg = Math.max(1, Math.round(real * this.petBuff.reflectRate));
             const a = attacker as any;
             if (a && a.hp !== undefined && a.hp > 0) {
                 a.hp -= reflectDmg;
                 a.hitUntil = this.clock + 200;
                 this.spawnFloat(`反伤 ${reflectDmg}`, a.x, a.y + 60, '#FFB070', 1.2, 600);
-                // 反伤击杀：经验/战功/金币走正常结算链路（让 update 循环自然处理 hp<=0）
+                // 反伤击杀：经验/战功/击杀计数走正常结算链路（让 update 循环自然处理 hp<=0）
             }
         }
         if (!this.hpWarnShown && wasAbove && this.playerHP > 0 && this.playerHP <= maxHp * 0.3) {
@@ -4089,6 +5376,7 @@ export class Battle {
                 this.runReviveUsed += 1;
                 this.playerHP = Math.max(1, Math.round(maxHp * 0.5));
                 this.contactInvulnUntil = this.clock + 2000;
+                if (execution) this.dungeonExecutionNextHitAt = this.clock + 2000;
                 this.spawnFloat('复活', this.player.x, this.player.y + 120, '#FFD36B', 1.8, 1200);
                 this.spawnShock(this.player.x, this.player.y, 280, '#FFD36B', 700);
                 this.refreshHud();
@@ -4302,8 +5590,10 @@ export class Battle {
             else b.sprite.node.setScale(1, 1, 1);
             return;
         }
-        // 精英/首领：正面待机 5 帧（#0-4）循环 + 轻微起伏
-        const idx = (Math.floor(this.clock / 160 + b.bob) % 5);
+        // 原版精英/首领：正面待机 5 帧（#0-4）；复用 mob_* 时播放 0→1→2→1 行走循环。
+        const seq = b.tempArt ? [0, 1, 2, 1] : [0, 1, 2, 3, 4];
+        const frameMs = b.tempArt ? 130 : 160;
+        const idx = seq[Math.floor(this.clock / frameMs + b.bob) % seq.length];
         if (idx !== b.frameIdx) {
             b.frameIdx = idx;
             const f = b.frames[idx];
@@ -4325,12 +5615,16 @@ export class Battle {
     }
 
     // ===== 关卡结算 =====
-    private endStage(won: boolean, reason: 'clear' | 'boss' | 'death' | 'timeout' | 'quit'): void {
+    private endStage(won: boolean,
+        reason: 'clear' | 'boss' | 'death' | 'timeout' | 'quit' | 'execution',
+        skipResult = false): void {
         const cfg = this.stageConfig;
         if (!cfg || this.ended) return;
         this.closeRevivePrompt();
         this.ended = true;
         this.paused = false;
+        this.huntStompUntil = 0;
+        this.clearDungeonMechanics();
         if (this.pauseOverlay && this.pauseOverlay.isValid) this.pauseOverlay.destroy();
         this.pauseOverlay = null;
         if (this.growthPanel && this.growthPanel.isValid) this.growthPanel.destroy();
@@ -4338,19 +5632,24 @@ export class Battle {
         if (this.cardPanel && this.cardPanel.isValid) this.cardPanel.destroy();
         this.cardPanel = null;
         const def = cfg.def;
+        // 立即保存已产出的军资；不足 1 的零头不跨场保留。
+        this.runGoldFraction = 0;
+        persist();
         this.onEnd({
-            kills: Math.floor(this.runMerit),
+            kills: Math.floor(this.runRawKills),
             diff: def.difficulty,
             timeSec: this.stageElapsed,
-            gold: this.runCoinsEarned,
+            gold: 0,
+            goldSpent: this.runGoldSpent,
             eliteKills: this.runEliteKills,
             detail: `第 ${Math.min(this.stageWaveIndex + 1, def.waves.length)} / ${def.waves.length} 波`,
             alreadySettled: true,
-            chestsOpened: 0,
-            reviveUsed: 0,
-            adReviveBossKill: false,
-            lowHpBossKill: false,
-            schools: [],
+            chestsOpened: this.runChestsOpened,
+            reviveUsed: this.runReviveUsed,
+            adReviveBossKill: this.runAdReviveBossKill,
+            lowHpBossKill: this.runLowHpBossKill,
+            cards: { ...this.cardLv },
+            skipResult,
             stage: {
                 id: def.id,
                 attemptId: cfg.attemptId,
@@ -4358,62 +5657,43 @@ export class Battle {
                 reason,
                 wave: Math.min(this.stageWaveIndex + 1, def.waves.length),
                 totalWaves: def.waves.length,
+                dungeon: cfg.dungeon === true,
             },
         });
     }
 
     private endGame(): void {
-        this.endStage(false, 'death');
+        this.endStage(false, this.dungeonExecution ? 'execution' : 'death');
     }
 
     // ===== HUD：焦土战旗 =====
     private buildHud(): void {
         const W = this.W, H = this.H;
-        const top = H / 2 - wxTopInset();
+        // 信息条上沿直接贴齐屏幕顶部，不再额外让出胶囊安全区与 30px 空隙。
+        const top = H / 2 + HUD_TOP_LIFT;
         const bottom = -H / 2;
         const r = this.hudRefs;
 
-        // 顶部战旗：暗色底 + 低亮金边；保留原遮挡高度，不影响战斗区边界。
-        const bh = 280;
-        const bw = W - 60;
-        const banner = mkNode(this.hud, 'Banner', 0, top + 166, bw, bh);
-        const bg = banner.addComponent(Graphics);
-        bg.fillColor = hex(UI.bg, 248);
-        bg.moveTo(-bw / 2, 0);
-        bg.lineTo(bw / 2, 0);
-        bg.lineTo(bw / 2, -bh + 26);
-        bg.lineTo(bw / 2 - 30, -bh);
-        bg.lineTo(-bw / 2 + 30, -bh);
-        bg.lineTo(-bw / 2, -bh + 26);
-        bg.close();
-        bg.fill();
-        bg.strokeColor = hex(UI.goldDeep, 150);
-        bg.lineWidth = 2;
-        bg.moveTo(-bw / 2 + 30, -bh);
-        bg.lineTo(bw / 2 - 30, -bh);
-        bg.stroke();
+        // 不再绘制整块顶部黑色战旗，只保留三块主信息板，让战场背景延伸到屏幕顶部。
 
+        // 单行信息板：上沿位置不变，高度按一行文字收紧。
+        const hudH = 64;
+        const hudCy = top - 62;
+        this.hudPlate(-208, hudCy, 244, hudH, 'left', 'left', 30, 0);
+        this.hudPlate(0, hudCy, 170, hudH, 'mid', 'none');
+        this.hudPlate(208, hudCy, 244, hudH, 'right', 'right', 30, 0);
+        this.hudSeams(hudCy, hudH, 85);
 
-        // 三块底板：上沿 ±330、下沿 ±300；存活块宽 110，接缝在 ±55
-        this.hudPlate(-193, top - 58, 274, 56, 'left', 'left', 30, 0);
-        this.hudPlate(0, top - 58, 110, 56, 'mid', 'none');
-        this.hudPlate(193, top - 58, 274, 56, 'right', 'right', 30, 0);
-        this.hudSeams(top - 58, 56);
-
-        // 文字居中在各自底板内
-        r.kills = mkLabel(this.hud, '0', 48, UI.gold, -193, top - 62, 236, 64,
+        // 左右两侧均为“数字 + 状态/名称”的单行；中间关卡名垂直居中。
+        r.kills = mkLabel(this.hud, '0 击杀', 22, '#FFFFFF', -208, hudCy, 216, 36,
             { align: 'center', bold: true, wrap: false });
         r.kills.overflow = Label.Overflow.SHRINK;
-        r.killCap = mkLabel(this.hud, '击 杀', 18, UI.muted, -193, top - 102, 236, 28,
+        const stageTitle = this.stageTitle();
+        r.diff = mkLabel(this.hud, stageTitle, 23, '#FFFFFF', 0, hudCy, 154, 36,
             { align: 'center', bold: true, wrap: false });
-        r.time = mkLabel(this.hud, '0:00', 42, UI.text, 0, top - 62, 108, 60,
-            { bold: true, wrap: false });
-        r.time.overflow = Label.Overflow.SHRINK;
-        r.timeCap = mkLabel(this.hud, '存 活', 18, UI.muted, 0, top - 102, 108, 28,
-            { bold: true, wrap: false });
-        const stageTitle = `第 ${this.stageConfig.def.id} 关`;
-        r.diff = mkLabel(this.hud, stageTitle, 30, UI.gold, 193, top - 62, 242, 56,
-            { bold: true, wrap: false });
+        r.coinText = mkLabel(this.hud, '0 军资', 22, '#FFFFFF', 208, hudCy, 220, 36,
+            { align: 'center', bold: true, wrap: false });
+        r.coinText.overflow = Label.Overflow.SHRINK;
         r.diff.overflow = Label.Overflow.SHRINK;
         r.diff.enableWrapText = false;
         // 摘要底板仅在有内容时显示，避免长期遮挡战场。
@@ -4422,36 +5702,72 @@ export class Battle {
         });
         r.summaryBg.name = 'Rect';
         r.summaryBg.active = false;
-        // 流派与遗物摘要上下分行，避免长文本叠在同一行或伸入两侧装饰。
-        r.schoolText = mkLabel(this.hud, '', 17, UI.gold, 0, top - 132, 620, 26,
-            { align: 'center', bold: true, wrap: false });
-        r.schoolText.overflow = Label.Overflow.SHRINK;
-        r.itemText = mkLabel(this.hud, '', 17, UI.relic, 0, top - 158, 620, 26,
+        // 遗物摘要居中显示，避免长文本伸入两侧装饰。
+        r.itemText = mkLabel(this.hud, '', 17, UI.relic, 0, top - 145, 620, 26,
             { align: 'center', bold: true, wrap: false });
         r.itemText.overflow = Label.Overflow.SHRINK;
-        r.schoolText.node.active = false;
+        r.itemText.node.active = false;
 
-        // 暂停、倍速与自动按钮排在常驻特训区上方，避免被升级卡片遮挡。
+        // BOSS 副本专属 BOSS 血条：屏幕顶部独立框体，替代头顶小血条
+        r.bossPanel = mkNode(this.hud, 'DungeonBossBar', 0, top - 170, 640, 96);
+        mkCard(r.bossPanel, 0, 0, 640, 96, {
+            fill: '#120D0C', topFill: '#251512', bottomFill: '#080706',
+            stroke: '#8D3F32', strokeWidth: 1.5, radius: 10, shadow: false,
+        });
+        mkSigil(r.bossPanel, 'skull', -296, 28, 22, '#E0A36B', 235);
+        r.bossName = mkLabel(r.bossPanel, '', 24, '#FFE7BE', -272, 28, 360, 32,
+            { align: 'left', bold: true, wrap: false });
+        r.bossName.overflow = Label.Overflow.SHRINK;
+        r.bossPhase = mkLabel(r.bossPanel, '', 18, '#F0C674', 292, 28, 200, 26,
+            { align: 'right', bold: true, wrap: false });
+        r.bossPhase.overflow = Label.Overflow.SHRINK;
+        r.bossBarBg = mkNode(r.bossPanel, 'BossBarBg', 0, -2, 588, 26);
+        const bossBgG = r.bossBarBg.addComponent(Graphics);
+        bossBgG.fillColor = uiHex('#080606', 255);
+        bossBgG.roundRect(-294, -13, 588, 26, 13); bossBgG.fill();
+        bossBgG.strokeColor = uiHex('#7E352B', 230);
+        bossBgG.lineWidth = 2;
+        bossBgG.roundRect(-294, -13, 588, 26, 13); bossBgG.stroke();
+        r.bossBarFill = mkNode(r.bossPanel, 'BossBarFill', 0, -2, 588, 26).addComponent(Graphics);
+        r.bossHpText = mkLabel(r.bossPanel, '', 17, UI.muted, 0, -34, 420, 22,
+            { align: 'left', wrap: false });
+        r.bossHpText.overflow = Label.Overflow.SHRINK;
+        r.bossPctText = mkLabel(r.bossPanel, '100%', 21, '#F2C14E', 292, -34, 100, 26,
+            { align: 'right', bold: true, wrap: false });
+        r.bossPanel.active = false;
+
+        // BOSS 副本专属狂暴倒计时：排在专属血条下方，独立于遗物摘要，避免长文案和遗物信息互相挤压。
+        const enrageY = top - 252;
+        r.enragePanel = mkNode(this.hud, 'DungeonEnrageTimer', 0, enrageY, 540, 54);
+        mkCard(r.enragePanel, 0, 0, 540, 54, {
+            fill: '#100C0B', topFill: '#2B1713', bottomFill: '#090807',
+            stroke: '#8A5B3D', strokeWidth: 1.5, radius: 8, shadow: false,
+        });
+        mkSigil(r.enragePanel, 'skull', -236, 10, 21, '#E0A36B', 230);
+        r.enrageTitle = mkLabel(r.enragePanel, '狂暴倒计时', 17, '#E7C393',
+            -201, 10, 190, 25, { align: 'left', bold: true, wrap: false });
+        r.enrageTime = mkLabel(r.enragePanel, '05:00', 23, '#FFE0A0',
+            157, 10, 132, 31, { align: 'right', bold: true, wrap: false });
+        r.enrageBar = mkNode(r.enragePanel, 'EnrageBar', 0, -16, 474, 7);
+        r.enrageBarG = r.enrageBar.addComponent(Graphics);
+        r.enragePanel.active = false;
+
+        // 暂停与倍速使用小型半透明底板，整体下移并靠近特训栏；外层保留 76px 点击热区。
         const trainingLift = this.trainingLayout().lift;
-        const pause = mkNode(this.hud, 'Pause', W / 2 - 72, bottom + trainingLift + 132, 76, 76);
-        mkCard(pause, 0, 0, 64, 64, {
-            fill: UI.card, stroke: UI.goldDeep, radius: 11, shadow: false,
-            topFill: '#3A2A18',
-        }).name = 'Rect';
-        mkRect(pause, UI.gold, -6, 0, 5, 24, 255);
-        mkRect(pause, UI.gold, 6, 0, 5, 24, 255);
+        const controlX = W / 2 - 62;
+        const pause = mkNode(this.hud, 'Pause', controlX, bottom + trainingLift + 48, 76, 76);
+        mkRect(pause, '#0B0908', 0, 0, 44, 44, 142, 10, '#B08A55', 1);
+        mkRect(pause, UI.gold, -6, 0, 5, 22, 235);
+        mkRect(pause, UI.gold, 6, 0, 5, 22, 235);
         tap(pause, () => this.togglePause());
         r.pauseBtn = pause;
 
-        // 倍速：右下角切换 ×1/×2/×3；只加快怪物，不加快玩家技能与战斗计时
-        const spawnBtn = mkNode(this.hud, 'Speed', W / 2 - 72, bottom + trainingLift + 216, 76, 76);
-        mkCard(spawnBtn, 0, 0, 64, 64, {
-            fill: UI.card, stroke: UI.goldDeep, radius: 11, shadow: false,
-            topFill: '#3A2A18',
-        }).name = 'Rect';
+        // 倍速：右下角切换 ×1～×8；只加快怪物，不加快玩家技能与战斗计时
+        const spawnBtn = mkNode(this.hud, 'Speed', controlX, bottom + trainingLift + 132, 76, 76);
+        mkRect(spawnBtn, '#0B0908', 0, 0, 44, 44, 142, 10, '#B08A55', 1);
         // 只显示当前倍速，字号放大居中填满按钮
-        r.spawnRateVal = mkLabel(spawnBtn, SPEED_LABELS[this.speedIdx], 26, UI.gold,
-            0, 0, 62, 42, { bold: true, wrap: false });
+        r.spawnRateVal = mkLabel(spawnBtn, SPEED_LABELS[this.speedIdx], 24, UI.gold,
+            0, 0, 50, 38, { bold: true, wrap: false });
         r.spawnRateVal.overflow = Label.Overflow.SHRINK;
         tap(spawnBtn, () => {
             this.speedIdx = (this.speedIdx + 1) % SPEED_TIERS.length;
@@ -4461,7 +5777,7 @@ export class Battle {
 
         // 等级/经验文字：只显示纯数字，不额外画经验条（在底部狂暴数值后）
 
-        // 人物圆环：左半环血量、右半环怒气，按数值填充；数字仍在底部小字
+        // 人物圆环：左右两半共同组成血量环，按当前生命比例填充
         const ringR = HERO_RING_R;
         const ringOuter = ringR + Math.round(15 * HERO_RATIO);
         const ringCy = bottom + GROUND_Y + BATTLE_BOTTOM_LIFT + HERO_RING_CY + this.battleStageLift();
@@ -4469,51 +5785,40 @@ export class Battle {
         // 外金圈
         const ringBack = ringNode.addComponent(Graphics);
         ringBack.lineWidth = 2;
-        ringBack.strokeColor = hex('#FFC857', 46);
+        ringBack.strokeColor = uiHex('#FFC857', 46);
         ringBack.circle(0, 0, ringOuter);
         ringBack.stroke();
-        // 暗底半环轨道（左右各半，便于看出填充进度）
+        // 暗底圆环轨道（左右各半，便于看出生命填充进度）
         const trackG = mkNode(ringNode, 'Track', 0, 0, ringR * 2, ringR * 2).addComponent(Graphics);
         trackG.lineWidth = Math.round(14 * HERO_RATIO);
-        trackG.strokeColor = hex('#2A2420', 200);
+        trackG.strokeColor = uiHex('#2A2420', 200);
         this.arcPath(trackG, ringR, Math.PI / 2, Math.PI * 1.5); // 左半
         this.arcPath(trackG, ringR, Math.PI / 2, -Math.PI / 2);  // 右半
         trackG.stroke();
         const hpFillNode = mkNode(ringNode, 'HpFill', 0, 0, ringR * 2, ringR * 2);
         r.hpRing = hpFillNode.addComponent(Graphics);
-        const rageFillNode = mkNode(ringNode, 'RageFill', 0, 0, ringR * 2, ringR * 2);
-        r.rageRing = rageFillNode.addComponent(Graphics);
-        r.rageRingOp = setOpacity(rageFillNode, 255);
+        const hpRightFillNode = mkNode(ringNode, 'HpRightFill', 0, 0, ringR * 2, ringR * 2);
+        r.hpRingRight = hpRightFillNode.addComponent(Graphics);
         r.ringNode = ringNode;
         r.ringOp = setOpacity(ringNode, 255);
 
-        // 底部不再显示血量数字与等级经验文字；血量和怒气由中央圆环表达。
-
-        // 局内金币：放在顶部战旗下方，避免挤占技能按钮。
-        const coinY = top - 204;
-        mkRect(this.hud, '#0B0A08', 0, coinY, 190, 36, 220, 9, '#6B5738', 1.2);
-        mkSigil(this.hud, 'coin', -68, coinY, 23, '#E8C46D', 245);
-        r.coinText = mkLabel(this.hud, '0', 20, '#FFF0C4', 15, coinY, 126, 28,
-            { bold: true, wrap: false });
-        r.coinText.overflow = Label.Overflow.SHRINK;
+        // 底部不显示血量数字；生命状态由中央完整圆环表达。
 
         // 大招 / 狂暴按钮：同尺寸，以人物中线左右对称；底边与人物中线（头像圆心）平齐
         this.skillUiScale = Math.min(1, Math.max(0.72, W / 720));
         const btnSize = Math.round(88 * this.skillUiScale);
-        // 冷却环几何只在这里算一次：k 取按钮实际尺寸，圆环半径 = 图标可视半径 + 固定内边距
+        // 冷却环紧贴当前图标外缘；状态文字位置随半径同步收近。
         this.skillBtnK = btnSize / 88;
         this.skillRingR = (SKILL_ICON_D / 2 + SKILL_RING_PAD) * this.skillBtnK;
         const hitSize = btnSize + 16;
-        const btnGapX = Math.min(Math.round(200 * this.skillUiScale),
+        // 圣剑与战意整体向中央人物收拢；窄屏仍受左右边界限制。
+        const btnGapX = Math.min(Math.round(138 * this.skillUiScale),
             Math.floor(W / 2 - hitSize / 2 - 12));
-        // 技能与人物共用下移后的站位，保持左右对称并贴近底部属性面板。
-        const btnCenterY = bottom + GROUND_Y + HERO_RING_CY + btnSize / 2 + this.battleStageLift();
+        // 技能与人物共用下移后的站位，保持左右对称并贴近底部属性面板；整体再下移少许。
+        const btnCenterY = bottom + GROUND_Y + HERO_RING_CY + btnSize / 2 + this.battleStageLift()
+            - Math.round(SKILL_BTN_DROP * this.skillUiScale);
         this.buildUltButton(-btnGapX, btnCenterY, btnSize, hitSize);
         this.buildRageButton(btnGapX, btnCenterY, btnSize, hitSize);
-        // 自动按钮固定右下角：视觉底边/右边各留 20K，避开技能行与暂停/加速列
-        const autoX = Math.round(W / 2 - AUTO_TOGGLE_RIGHT_GAP - AUTO_TOGGLE_D / 2);
-        const autoY = Math.round(bottom + trainingLift + 48);
-        this.buildAutoCastToggle(autoX, autoY);
         this.buildTrainingHud();
 
         // 血量告急提示：放在 HUD 层血环上方，独立于伤害飘字/技能特效；默认隐藏，触发时淡入淡出
@@ -4529,7 +5834,6 @@ export class Battle {
         r.hpWarn = warn;
         r.hpWarnOp = warnOp;
 
-        this.maybeShowAutoHint();
         this.refreshHud(true);
     }
 
@@ -4549,7 +5853,7 @@ export class Battle {
         let tlx = -hw, trx = hw, blx = -hw, brx = hw;
         if (dir === 'right') { tlx = -hw + leftSlant; brx = hw - rightSlant; }
         else if (dir === 'left') { trx = hw - rightSlant; blx = -hw + leftSlant; }
-        g.fillColor = hex(UI.card, 242);
+        g.fillColor = uiHex(UI.card, 242);
         g.moveTo(tlx, hh);
         g.lineTo(trx, hh);
         g.lineTo(brx, -hh);
@@ -4557,7 +5861,7 @@ export class Battle {
         g.close();
         g.fill();
         // 上下沿统一描边；只画最外侧竖边，内部接缝交给 hudSeams 画一条
-        g.strokeColor = hex(UI.goldDeep, 190);
+        g.strokeColor = uiHex(UI.goldDeep, 190);
         g.lineWidth = 2;
         g.moveTo(tlx, hh);
         g.lineTo(trx, hh);
@@ -4573,16 +5877,16 @@ export class Battle {
         g.stroke();
     }
 
-    // 两条接缝：随存活块（宽 110）在 x=±55；各画一条 2px 竖线
-    private hudSeams(cy: number, h: number): void {
+    // 两条接缝：随中间关卡块在 x=±85；各画一条 2px 竖线
+    private hudSeams(cy: number, h: number, seamX = 85): void {
         const g = mkNode(this.hud, 'HudSeams', 0, cy, 0, 0).addComponent(Graphics);
         const hh = h / 2;
-        g.strokeColor = hex(UI.goldDeep, 190);
+        g.strokeColor = uiHex(UI.goldDeep, 190);
         g.lineWidth = 2;
-        g.moveTo(-55, hh);
-        g.lineTo(-55, -hh);
-        g.moveTo(55, hh);
-        g.lineTo(55, -hh);
+        g.moveTo(-seamX, hh);
+        g.lineTo(-seamX, -hh);
+        g.moveTo(seamX, hh);
+        g.lineTo(seamX, -hh);
         g.stroke();
     }
 
@@ -4597,12 +5901,13 @@ export class Battle {
         // 纯色圆底：垫在图标背后，给暗态白色剑形提供对比；全程存在，不随充能变化
         const iconBack = mkNode(node, 'IconBack', 0, SKILL_ICON_CY * k, 72 * k, 72 * k);
         const ibg = iconBack.addComponent(Graphics);
-        ibg.fillColor = hex('#4A3418', 255);
+        ibg.fillColor = uiHex('#4A3418', 255);
         ibg.circle(0, 0, 36 * k);
         ibg.fill();
         // 图标：按当前皮肤取图，按 alpha 内容框裁掉透明边后等比缩放到按钮内并居中
         const iconSize = SKILL_ICON_D * k;
         const iconNode = mkNode(node, 'Icon', 0, SKILL_ICON_CY * k, iconSize, iconSize);
+        r.ultIconNode = iconNode;
         const iconMask = iconNode.addComponent(Mask);
         iconMask.type = Mask.Type.GRAPHICS_ELLIPSE;
         const iconArtNode = mkNode(iconNode, 'IconArt', 0, 0, iconSize, iconSize);
@@ -4622,18 +5927,13 @@ export class Battle {
             r.ultIconArt = mkSprite(iconArtNode, iconSf, offX, offY, texW * fit, texH * fit);
         }
         r.ultIconOp = setOpacity(iconArtNode, 255);
-        // 充能辉光盖在图标之上、锁链之下，只在按钮内圆内扩散
-        r.ultIconGlow = mkNode(node, 'IconGlow', 0, SKILL_ICON_CY * k, 84 * k, 84 * k).addComponent(Graphics);
+        // 辉光放在图标底层，照亮边缘但不盖住武器图案细节
+        r.ultIconGlow = mkNode(node, 'IconGlow', 0, SKILL_ICON_CY * k, 96 * k, 96 * k).addComponent(Graphics);
+        r.ultIconGlow.node.setSiblingIndex(1);
         // 锁链：绕武器一圈，充能时按比例逐节点亮
         r.ultChain = mkNode(node, 'Chain', 0, SKILL_ICON_CY * k, 90 * k, 90 * k).addComponent(Graphics);
-        // 不可用遮罩：盖在图标上压暗；与图标同心同半径
-        const dim = mkNode(node, 'Dim', 0, SKILL_ICON_CY * k, 90 * k, 90 * k);
-        const dg = dim.addComponent(Graphics);
-        dg.fillColor = hex('#000000', 120);
-        dg.circle(0, 0, (SKILL_ICON_D / 2) * k);
-        dg.fill();
-        r.ultDim = dim;
-        // 外圈能量环：暗金轨道 + 充能/冷却进度，独立于内部锁链
+        // 不创建黑色遮罩，避免冷却时压暗圣剑图案；状态由冷却环表达
+        // 外圈冷却环：暗金轨道 + 冷却进度，独立于内部锁链
         // 节点放在图标圆心，绘制时以 (0,0) 为圆心，按钮按下缩放时随父节点一起缩放
         r.ultEnergyRing = mkNode(node, 'EnergyRing', 0, SKILL_ICON_CY * k,
             this.skillRingR * 2 + 8 * k, this.skillRingR * 2 + 8 * k).addComponent(Graphics);
@@ -4641,17 +5941,14 @@ export class Battle {
         const capFont = Math.max(17, Math.round(17 * k));
         const capW = Math.max(76, Math.round(112 * k));
         const capH = Math.max(22, Math.round(26 * k));
-        r.ultPrompt = mkLabel(node, '0%', capFont, '#C9B58E', 0,
+        r.ultPrompt = mkLabel(node, '圣剑就绪', capFont, '#C9B58E', 0,
             -(this.skillRingR + 2 * k + 13), capW, capH, { bold: true });
         r.ultPrompt.overflow = Label.Overflow.SHRINK;
-        // 自动角标：节点常驻，显隐由 refreshHud 按统一取值函数实时刷新
-        this.ultAutoBadge = this.addAutoBadge(node, k);
-        r.ultAutoBadge = this.ultAutoBadge;
-        // 点整块按钮（含四周 8px 容差）：能量满且不在冷却时手动释放
-        tap(node, () => this.tryManualUlt());
+        // 点整块按钮（含四周 8px 容差）：就绪时补一次手动释放
+        tap(node, () => this.tryManualWeaponSkill('ult'));
     }
 
-    // 狂暴主动技能按钮：尺寸/底边与大招完全一致，左右镜像
+    // 战意主动技能按钮：尺寸/底边与圣剑完全一致，左右镜像
     private buildRageButton(x: number, centerY: number, btnSize: number, hitSize: number): void {
         const r = this.hudRefs;
         const k = btnSize / 88;
@@ -4660,12 +5957,13 @@ export class Battle {
         // 圆底：与大招同一套纯色底，保证暗部图标也看得清
         const iconBack = mkNode(node, 'IconBack', 0, SKILL_ICON_CY * k, 72 * k, 72 * k);
         const ibg = iconBack.addComponent(Graphics);
-        ibg.fillColor = hex('#4A3418', 255);
+        ibg.fillColor = uiHex('#4A3418', 255);
         ibg.circle(0, 0, 36 * k);
         ibg.fill();
         // 图标：优先复用当前皮肤的 fx_rage 贴图，圆形裁剪成 75×75，与大招图标同尺寸
         const iconSize = SKILL_ICON_D * k;
         const iconNode = mkNode(node, 'Icon', 0, SKILL_ICON_CY * k, iconSize, iconSize);
+        r.rageIconNode = iconNode;
         const iconMask = iconNode.addComponent(Mask);
         iconMask.type = Mask.Type.GRAPHICS_ELLIPSE;
         const iconArtNode = mkNode(iconNode, 'IconArt', 0, 0, iconSize, iconSize);
@@ -4687,15 +5985,10 @@ export class Battle {
             this.drawRageFallbackIcon(iconArtNode.addComponent(Graphics), k);
         }
         r.rageIconOp = setOpacity(iconArtNode, 255);
-        // 就绪辉光：与大招同位置、同层叠，只在按钮内圆扩散
-        r.rageIconGlow = mkNode(node, 'IconGlow', 0, SKILL_ICON_CY * k, 84 * k, 84 * k).addComponent(Graphics);
-        // 不可用遮罩：与图标同心同半径
-        const dim = mkNode(node, 'Dim', 0, SKILL_ICON_CY * k, 90 * k, 90 * k);
-        const dg = dim.addComponent(Graphics);
-        dg.fillColor = hex('#000000', 120);
-        dg.circle(0, 0, (SKILL_ICON_D / 2) * k);
-        dg.fill();
-        r.rageDim = dim;
+        // 就绪辉光：与圣剑同位置、同层叠，放在图标底层
+        r.rageIconGlow = mkNode(node, 'IconGlow', 0, SKILL_ICON_CY * k, 96 * k, 96 * k).addComponent(Graphics);
+        r.rageIconGlow.node.setSiblingIndex(1);
+        // 不再用黑色遮罩压暗战意图案，冷却状态由进度环和文字表达
         // 外圈进度环：和大招同一套描边；节点与图标同心，按下缩放随父节点
         r.rageCdRing = mkNode(node, 'RageCdRing', 0, SKILL_ICON_CY * k,
             this.skillRingR * 2 + 8 * k, this.skillRingR * 2 + 8 * k).addComponent(Graphics);
@@ -4706,398 +5999,65 @@ export class Battle {
         r.ragePrompt = mkLabel(node, '就 绪', capFont, '#FFD36B', 0,
             -(this.skillRingR + 2 * k + 13), capW, capH, { bold: true });
         r.ragePrompt.overflow = Label.Overflow.SHRINK;
-        // 自动角标：节点常驻，显隐由 refreshHud 按统一取值函数实时刷新
-        this.rageAutoBadge = this.addAutoBadge(node, k);
-        r.rageAutoBadge = this.rageAutoBadge;
-        tap(node, () => this.tryManualRage());
-    }
-
-    // 局内自动释放开关：未解锁=锁态拉广告；已解锁=开/关切换
-    private buildAutoCastToggle(x: number, y: number): void {
-        const r = this.hudRefs;
-        const node = mkNode(this.hud, 'AutoCastBtn', x, y, AUTO_TOGGLE_HIT, AUTO_TOGGLE_HIT_H);
-        r.autoBtn = node;
-        r.autoG = node.addComponent(Graphics);
-        r.autoLabel = mkLabel(node, '自动', 17, UI.muted, 0, AUTO_TOGGLE_TEXT_Y,
-            84, 24, { bold: true, wrap: false });
-        r.autoLabel.overflow = Label.Overflow.SHRINK;
-        r.autoLabel.enableWrapText = false;
-        r.autoState = -1;
-        tap(node, () => this.onAutoCastToggle());
-        this.refreshAutoCastToggle(true);
-    }
-
-    // 0=未解锁(灰锁)；1=已解锁关闭(暗金空心)；2=已解锁开启(金色实心亮点)
-    private refreshAutoCastToggle(force = false): void {
-        const r = this.hudRefs;
-        if (!r.autoG || !r.autoBtn || !r.autoBtn.isValid) return;
-        const unlocked = isAutoCastUnlocked();
-        const on = unlocked && (isAutoCastEnabled('ult') || isAutoCastEnabled('rage'));
-        const state = unlocked ? (on ? 2 : 1) : 0;
-        if (!force && r.autoState === state) return;
-        r.autoState = state;
-        const g: Graphics = r.autoG;
-        const rad = AUTO_TOGGLE_D / 2;
-        g.clear();
-        if (on) {
-            g.lineWidth = 8;
-            g.strokeColor = hex('#FFC857', 52);
-            g.circle(0, 0, rad + 3);
-            g.stroke();
-        }
-        g.fillColor = hex(on ? '#FFC857' : '#14100C', on ? 255 : 235);
-        g.circle(0, 0, rad);
-        g.fill();
-        g.lineWidth = on ? 2.5 : 1.5;
-        g.strokeColor = hex(on ? '#FFF3D0' : (unlocked ? '#6B5A3A' : '#4A3A2A'), 235);
-        g.circle(0, 0, rad);
-        g.stroke();
-        if (!unlocked) {
-            // 灰锁：锁梁 + 锁体
-            g.lineWidth = 2.4;
-            g.strokeColor = hex('#8A7A60', 255);
-            g.arc(0, 5, 6, 0, Math.PI, true);
-            g.stroke();
-            g.fillColor = hex('#8A7A60', 255);
-            g.roundRect(-8, -9, 16, 15, 3);
-            g.fill();
-            // 右上角小锁角标：暗底小方块 + 微型锁
-            const bs = 15, bx = 20, by = 20;
-            g.fillColor = hex('#14100C', 255);
-            g.roundRect(bx - bs / 2, by - bs / 2, bs, bs, 4);
-            g.fill();
-            g.lineWidth = 1.2;
-            g.strokeColor = hex('#8A7A60', 255);
-            g.roundRect(bx - bs / 2, by - bs / 2, bs, bs, 4);
-            g.stroke();
-            g.lineWidth = 1.2;
-            g.strokeColor = hex('#8A7A60', 255);
-            g.arc(bx, by + 2.5, 2.6, 0, Math.PI, true);
-            g.stroke();
-            g.fillColor = hex('#8A7A60', 255);
-            g.roundRect(bx - 3, by - 4.5, 6, 5.5, 1);
-            g.fill();
-        } else if (on) {
-            // 金色实心 + 白色亮点
-            g.fillColor = hex('#FFF3D0', 255);
-            g.circle(0, 0, 6);
-            g.fill();
-            g.fillColor = hex('#FFC857', 255);
-            g.circle(0, 0, 2.5);
-            g.fill();
-        } else {
-            // 暗金空心环
-            g.lineWidth = 3.5;
-            g.strokeColor = hex('#6B5A3A', 255);
-            g.circle(0, 0, rad - 8);
-            g.stroke();
-        }
-        if (r.autoLabel) {
-            r.autoLabel.color = hex(on ? UI.gold : (unlocked ? UI.muted : UI.dim));
-        }
-    }
-
-    // 首次进入战斗时给一次气泡提示，3 秒内淡出，不常驻
-    private maybeShowAutoHint(): void {
-        if (Battle.autoHintShown) return;
-        Battle.autoHintShown = true;
-        const unlocked = isAutoCastUnlocked();
-        const text = !unlocked ? '点亮后自动释放大招与狂暴'
-            : (isAutoCastEnabled('ult') || isAutoCastEnabled('rage')) ? '自动释放已开启' : '点亮后自动释放大招与狂暴';
-        this.showAutoBubble(text);
-    }
-
-    // 所有自动按钮提示共用：按文字测宽、水平 clamp、优先放按钮上方，挡 UI 时落到底部居中 toast
-    private showAutoBubble(text: string): void {
-        const r = this.hudRefs;
-        if (!r.autoBtn || !r.autoBtn.isValid) return;
-        if (this.autoHintNode && this.autoHintNode.isValid) {
-            this.autoHintNode.active = false;
-            this.autoHintNode.destroy();
-        }
-        this.autoHintNode = null;
-        this.autoHintOp = null;
-
-        const W = this.W, H = this.H;
-        const margin = AUTO_BUBBLE_EDGE;
-        const bh = AUTO_BUBBLE_H;
-        const pad = AUTO_BUBBLE_PAD_X;
-        const maxW = Math.max(64, W - margin * 2);
-        const maxTextW = Math.max(20, maxW - pad * 2);
-
-        const node = mkNode(this.hud, 'AutoBubble', 0, 0, maxW, bh);
-        const g = node.addComponent(Graphics);
-        const lb = mkLabel(node, text, 17, UI.gold, 0, 0, maxTextW, bh - 4,
-            { bold: true, wrap: false });
-        lb.overflow = Label.Overflow.NONE;
-        lb.enableWrapText = false;
-        try {
-            (lb as any).updateRenderData?.(true);
-        } catch (e) {
-            // 测量失败时走字符估算
-        }
-        const lut = lb.node.getComponent(UITransform);
-        let measured = lut ? lut.contentSize.width : 0;
-        // 引擎未及时算出宽度时用字符估算兜底；实际宽度等于上限也视为测量失败
-        if (!(measured > 4) || measured >= maxTextW - 1) {
-            measured = this.measureBubbleText(text, 17);
-        }
-        const bw = Math.max(1, Math.min(maxW, Math.max(64, Math.ceil(measured) + pad * 2)));
-        node.getComponent(UITransform)!.setContentSize(bw, bh);
-        if (lut) lut.setContentSize(bw - pad * 2, bh - 4);
-        lb.overflow = Label.Overflow.SHRINK;
-        lb.enableWrapText = false;
-
-        const ap = r.autoBtn.position;
-        const clampX = (x: number): number => {
-            const minX = -W / 2 + margin + bw / 2;
-            const maxX = W / 2 - margin - bw / 2;
-            return minX > maxX ? 0 : Math.max(minX, Math.min(maxX, x));
-        };
-        const clampY = (y: number): number => {
-            const minY = -H / 2 + margin + bh / 2;
-            const maxY = H / 2 - margin - bh / 2;
-            return Math.max(minY, Math.min(maxY, y));
-        };
-        let bx = clampX(ap.x);
-        let by = clampY(ap.y + AUTO_TOGGLE_D / 2 + AUTO_BUBBLE_GAP + bh / 2);
-
-        // 与技能按钮/暂停/加速/低血提示相交时，改为屏幕底部居中 toast
-        const hits = (n: any): boolean => {
-            if (!n || !n.isValid || !n.activeInHierarchy) return false;
-            const p = n.position;
-            const u = n.getComponent(UITransform);
-            const nw = u ? u.contentSize.width : 0;
-            const nh = u ? u.contentSize.height : 0;
-            return Math.abs(bx - p.x) < (bw + nw) / 2
-                && Math.abs(by - p.y) < (bh + nh) / 2;
-        };
-        if (hits(r.ultBtn) || hits(r.rageBtn) || hits(r.pauseBtn) || hits(r.speedBtn) || hits(r.hpWarn)) {
-            bx = clampX(0);
-            by = clampY(-H / 2 + AUTO_BUBBLE_TOAST_LIFT);
-        }
-
-        g.clear();
-        g.fillColor = hex(UI.card, 242);
-        g.roundRect(-bw / 2, -bh / 2, bw, bh, 10);
-        g.fill();
-        g.lineWidth = 1.5;
-        g.strokeColor = hex(UI.goldDeep, 220);
-        g.roundRect(-bw / 2, -bh / 2, bw, bh, 10);
-        g.stroke();
-        node.setPosition(bx, by, 0);
-        this.autoHintNode = node;
-        this.autoHintOp = node.addComponent(UIOpacity);
-        this.autoHintLife = 3000;
-    }
-
-    private measureBubbleText(text: string, fontSize: number): number {
-        let w = 0;
-        for (const ch of text) {
-            const code = ch.codePointAt(0) || 0;
-            w += code >= 0x2E80 ? fontSize : ch === ' ' ? fontSize * 0.35 : fontSize * 0.58;
-        }
-        return w;
-    }
-
-    private onAutoCastToggle(): void {
-        if (!isAutoCastUnlocked()) {
-            this.startAutoCastUnlockAd();
-            return;
-        }
-        const next = !(isAutoCastEnabled('ult') || isAutoCastEnabled('rage'));
-        setAutoCastEnabled('ult', next);
-        setAutoCastEnabled('rage', next);
-        this.refreshAutoCastToggle(true);
-        this.showAutoBubble(next ? '自动释放已开启' : '自动释放已关闭');
-    }
-
-    // 局内看广告解锁：完整看完才写到期时间，并立刻打开两个子开关
-    private startAutoCastUnlockAd(): void {
-        if (this.autoAdLoading) return;
-        this.autoAdLoading = true;
-        this.refreshAutoCastToggle(true);
-        this.showAutoBubble('广告加载中…');
-        showRewardedAd(REWARDED_AD_UNIT_RESULT).then(res => {
-            this.autoAdLoading = false;
-            // 广告期间战斗可能已结束/节点已销毁，只保留解锁结果，不再画局内反馈
-            const alive = !!this.layer && this.layer.isValid && !this.ended;
-            if (res !== 'completed') {
-                if (alive) {
-                    this.refreshAutoCastToggle(true);
-                    this.showAutoBubble('广告未完成，稍后再试');
-                }
-                return;
-            }
-            save.autoCastUnlockUntil = Date.now() + AUTO_CAST_UNLOCK_MS;
-            setAutoCastEnabled('ult', true);
-            setAutoCastEnabled('rage', true);
-            this.autoCastUnlockedAtStart = true;
-            if (!alive) return;
-            this.refreshAutoCastToggle(true);
-            this.showAutoBubble('自动释放已解锁 24 小时');
-        }).catch(() => {
-            this.autoAdLoading = false;
-            if (this.layer && this.layer.isValid && !this.ended) {
-                this.refreshAutoCastToggle(true);
-                this.showAutoBubble('广告未完成，稍后再试');
-            }
-        });
+        tap(node, () => this.tryManualWeaponSkill('rage'));
     }
 
     // 狂暴图标兜底：交叉斧刃 + 中心怒点，全部用 Graphics，不依赖素材
     private drawRageFallbackIcon(g: Graphics, k: number): void {
         const L = 24 * k;
         g.lineWidth = Math.max(3, 5 * k);
-        g.strokeColor = hex('#FFD36B', 255);
+        g.strokeColor = uiHex('#FFD36B', 255);
         g.moveTo(-L, L * 0.9); g.lineTo(L, -L * 0.9); g.stroke();
         g.moveTo(-L, -L * 0.9); g.lineTo(L, L * 0.9); g.stroke();
         // 两片斧头：斜柄顶端的小三角
-        g.fillColor = hex('#FFE9B0', 255);
+        g.fillColor = uiHex('#FFE9B0', 255);
         g.moveTo(L * 0.55, -L * 0.55); g.lineTo(L * 1.15, -L * 0.2); g.lineTo(L * 0.35, -L * 0.05);
         g.close(); g.fill();
         g.moveTo(-L * 0.55, -L * 0.55); g.lineTo(-L * 1.15, -L * 0.2); g.lineTo(-L * 0.35, -L * 0.05);
         g.close(); g.fill();
-        g.fillColor = hex('#FF6B35', 255);
+        g.fillColor = uiHex('#FF6B35', 255);
         g.circle(0, 0, 5 * k);
         g.fill();
     }
 
-    // 自动释放角标：暗红底 + 金边 + 文字，贴在按钮右上外侧，不遮挡图标中心
-    private addAutoBadge(parent: Node, k: number): Node {
-        const w = Math.max(42, Math.round(48 * k)), h = Math.max(20, Math.round(22 * k));
-        const badge = mkRect(parent, '#3B1714', 31 * k, 34 * k, w, h, 245, h / 2, UI.goldDeep, 1);
-        mkLabel(badge, '自动', Math.max(13, Math.round(14 * k)), UI.gold, 0, 0, w - 4, h - 2,
-            { bold: true, wrap: false });
-        return badge;
+    // 圣剑按钮状态只表示下一道刀光的等待进度
+    private ultState(): 'ready' | 'unavailable' {
+        return this.weaponSkillTimer.ult > 0 ? 'unavailable' : 'ready';
     }
 
-    // 大招三态：充能中 / 可用 / 冷却中
-    private ultState(): 'charging' | 'ready' | 'unavailable' {
-        if (this.ultEnergy < 100) return 'charging';
-        if (this.clock < this.ultCooldownUntil) return 'unavailable';
-        return 'ready';
-    }
-
-    // 点击按钮：充能中提示进度，冷却中提示剩余秒数，可用时才真正释放
-    private tryManualUlt(): void {
-        this.tryCastUltimate(false);
-    }
-
-    // 手动 / 自动共用同一套能量与冷却判定；castUltimate 内一次性清空能量并写冷却，
-    // 因此同一帧即使自动与手动都命中，也只会消耗一次能量。
-    private tryCastUltimate(auto: boolean): boolean {
-        if (this.ended || this.paused) return false;
-        const state = this.ultState();
-        if (state === 'charging') {
-            if (!auto) this.spawnFloat(`大招充能 ${Math.floor(this.ultEnergy)}%`,
-                this.player.x, this.player.y + 180, '#C9B58E', 0.9, 700);
-            return false;
-        }
-        if (state === 'unavailable') {
-            if (!auto) {
-                const left = Math.max(0, this.ultCooldownUntil - this.clock);
-                this.spawnFloat(`冷却 ${Math.ceil(left / 1000)}s`,
-                    this.player.x, this.player.y + 180, '#C9B58E', 0.9, 700);
-            }
-            return false;
-        }
-        this.castUltimate();
-        return true;
-    }
-
-    // 大招扇形命中判定：与 settleUltDamageAt 共用同一套角度与射程
-    private inUltFan(originX: number, originY: number, fanAngle: number, x: number, y: number): boolean {
-        const dx = x - originX;
-        const dy = y - originY;
-        const d = Math.sqrt(dx * dx + dy * dy);
-        const range = Math.max(this.W, this.H) * ULT_FAN_RANGE_MULT;
-        if (d < 1 || d > range) return false;
-        let diff = Math.atan2(dy, dx) - fanAngle;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        return Math.abs(diff) <= (ULT_FAN_DEG * Math.PI / 180) / 2;
-    }
-
-    // 自动大招门禁：与手动按钮共用 ultState()（能量满 100 + 冷却结束）。
-    // 默认能量满即放；只有把 ULT_AUTO_REQUIRE_TARGET 设为 true 时才要求场上有已进场敌人。
-    private autoUltReady(): boolean {
-        if (this.ultState() !== 'ready') return false;
-        if (!ULT_AUTO_REQUIRE_TARGET) return true;
-        return this.hasVisibleTarget();
-    }
-
-    // 自动狂暴触发源：血量降到阈值，或出现一只尚未响应过的可见 BOSS。
-    // BOSS 记录只在真正释放成功后标记，冷却中不会漏掉下一只。
-    private autoRageTrigger(): 'hp' | 'boss' | null {
-        if (this.playerHP <= this.playerMaxHP() * RAGE_AUTO_HP_RATIO) return 'hp';
-        for (const b of this.bosses) {
-            if (b.spawning || !this.isBossVisible(b)) continue;
-            if (!this.autoRageAnsweredBosses.has(b)) return 'boss';
-        }
-        return null;
-    }
-
-    private markAutoRageBosses(): void {
-        for (const b of this.bosses) {
-            if (!b.spawning && this.isBossVisible(b)) this.autoRageAnsweredBosses.add(b);
-        }
-    }
-
-    // 自动释放统一入口：每帧在敌人位置更新后判定，两个开关互不影响。
-    // 自动与手动共用 tryCastUltimate / tryActivateRage，能量与冷却只扣一次；
-    // 只有真正释放成功才打日志，冷却/充能期间不刷屏。
-    private updateAutoCast(): void {
+    // 圣剑/战意各自独立计时；没有可攻击目标时保持就绪，不消耗轮次。
+    private updateAutoCast(dtMs: number): void {
         if (this.ended || this.paused) return;
-        // 未解锁或局内到期：立刻停止自动释放，回到手动
-        if (!this.autoCastUnlockedAtStart || !isAutoCastUnlocked()) return;
-
-        if (isAutoCastEnabled('ult') && this.autoUltReady()) {
-            const energy = Math.floor(this.ultEnergy);
-            const cdSec = Math.max(0, this.ultCooldownUntil - this.clock) / 1000;
-            if (this.tryCastUltimate(true)) {
-                console.log(`[auto] ult cast energy=${energy}% cd=${cdSec.toFixed(1)}s`);
+        for (const kind of ['ult', 'rage'] as const) {
+            this.weaponSkillTimer[kind] = Math.max(0, this.weaponSkillTimer[kind] - dtMs);
+            if (this.weaponSkillTimer[kind] > 0) continue;
+            if (this.castWeaponSkill(kind)) {
+                this.weaponSkillTimer[kind] = this.weaponSkillInterval(kind);
             }
-        }
-
-        if (!isAutoCastEnabled('rage')) return;
-        if (this.rageMode) {
-            // 狂暴已覆盖：持续期间出现的 BOSS 视作已响应，避免结束后再补一次
-            this.markAutoRageBosses();
-            return;
-        }
-        const reason = this.autoRageTrigger();
-        if (reason && this.tryActivateRage(true)) {
-            const hpPct = Math.round(this.playerHP / Math.max(1, this.playerMaxHP()) * 100);
-            console.log(`[auto] rage cast hp=${hpPct}% reason=${reason}`);
-            this.markAutoRageBosses();
         }
     }
 
-    // 充能辉光：盖在图标之上，随能量从中心扩散到内圆边缘 41，低层叠避免糊住图标
-    private drawUltGlow(state: 'charging' | 'ready' | 'unavailable', pct: number): void {
+    // 圣剑辉光常亮：就绪时全强度，冷却时保留 45% 暖色底光
+    private drawUltGlow(state: 'ready' | 'unavailable'): void {
         const g: Graphics = this.hudRefs.ultIconGlow;
         if (!g) return;
         g.clear();
-        if (state === 'unavailable') return;
-        const gp = Math.max(0, Math.min(1, pct));
-        if (gp <= 0.01) return;
-        const color = state === 'ready' ? '#FFE066' : '#FFD36B';
-        // 最大 38，配合下移仍不越过按钮外径
+        // 最大 44，配合下移仍不越过按钮外径
         const k = this.skillBtnK;
-        const glowR = (8 + 30 * gp) * k;
+        const glowR = 44 * k;
+        const strength = state === 'ready' ? 1 : 0.45;
         const steps = 6;
         for (let i = 0; i < steps; i++) {
             const rr = glowR * (1 - i / steps);
-            const aa = Math.round((6 + 26 * (i / steps)) * (0.4 + 0.6 * gp));
-            g.fillColor = hex(color, aa);
+            const aa = Math.round((8 + 34 * (i / steps)) * strength);
+            g.fillColor = uiHex('#FFE066', aa);
             g.circle(0, 0, rr);
             g.fill();
         }
     }
 
-    // 外圈能量环：暗金轨道 + 充能进度；冷却时改画冷却进度
-    private drawUltEnergyRing(state: 'charging' | 'ready' | 'unavailable', pct: number, cdLeftMs: number): void {
+    // 外圈冷却环：暗金轨道 + 冷却进度；就绪时整圈亮起
+    private drawUltCooldownRing(state: 'ready' | 'unavailable', cdLeftMs: number): void {
         const g: Graphics = this.hudRefs.ultEnergyRing;
         if (!g) return;
         g.clear();
@@ -5106,47 +6066,44 @@ export class Battle {
         const radius = this.skillRingR;
         const drawLw = Math.max(1.5, 4 * k);
         g.lineWidth = drawLw;
-        g.strokeColor = hex('#2A2420', 220);
+        g.strokeColor = uiHex('#2A2420', 220);
         g.circle(0, 0, radius);
         g.stroke();
         if (state === 'unavailable') {
-            const coolPct = Math.max(0, Math.min(1, 1 - cdLeftMs / ULT_COOLDOWN_MS));
+            const coolPct = Math.max(0, Math.min(1, 1 - cdLeftMs / this.weaponSkillInterval('ult')));
             if (coolPct <= 0.001) return;
             g.lineWidth = drawLw;
-            g.strokeColor = hex('#8A6A2E', 240);
+            g.strokeColor = uiHex('#8A6A2E', 240);
             this.arcPath(g, radius, Math.PI / 2, Math.PI / 2 - Math.PI * 2 * coolPct);
             g.stroke();
             return;
         }
-        const p = Math.max(0, Math.min(1, pct));
-        if (p <= 0.001) return;
-        const color = state === 'ready' ? '#FFD36B' : '#C79A3E';
         g.lineWidth = drawLw;
-        g.strokeColor = hex(color, 240);
-        this.arcPath(g, radius, Math.PI / 2, Math.PI / 2 - Math.PI * 2 * p);
+        g.strokeColor = uiHex('#FFD36B', 240);
+        g.circle(0, 0, radius);
         g.stroke();
-        if (state === 'ready') {
-            g.lineWidth = Math.max(2, 8 * k);
-            g.strokeColor = hex(color, 40);
-            g.circle(0, 0, radius);
-            g.stroke();
-        }
+        g.lineWidth = Math.max(2, 8 * k);
+        g.strokeColor = uiHex('#FFD36B', 40);
+        g.circle(0, 0, radius);
+        g.stroke();
     }
 
-    // 锁链绕武器一圈：仅按充能进度/大招状态做离散变化，不做逐帧闪、不在释放时隐藏或断裂
+    // 锁链绕武器一圈：只按圣剑就绪/冷却做离散变化，保持静态、不做逐帧闪
     private drawUltChain(): void {
         const g: Graphics = this.hudRefs.ultChain;
         if (!g) return;
         g.clear();
         const state = this.ultState();
-        // 与图标三态一致：充能暗金、就绪亮金，不再使用皮肤蓝/红色
+        // 与图标两态一致：冷却暗金、就绪亮金
         const goldCharge = '#C79A3E';
         const goldReady = '#FFD36B';
-        const pct = Math.max(0, Math.min(1, this.ultEnergy / 100));
         const links = 12;
         const k = this.skillBtnK;
         const radius = 20.5 * k;
         const span = 0.56;
+        // 冷却进度决定亮起的链节数量（冷却结束 = 全亮）
+        const cdLeft = Math.max(0, this.weaponSkillTimer.ult);
+        const pct = Math.max(0, Math.min(1, 1 - cdLeft / this.weaponSkillInterval('ult')));
         const lit = state === 'ready' ? links : Math.min(links, Math.ceil(pct * links));
         for (let i = 0; i < links; i++) {
             const step = Math.PI * 2 / links;
@@ -5154,32 +6111,104 @@ export class Battle {
             const a1 = a0 + step * span;
             const on = i < lit;
             const color = on ? (state === 'ready' ? goldReady : goldCharge) : '#6B5636';
-            // 深色外轮廓 + 亮色链节，保证 0 能量时也能看清锁链
+            // 深色外轮廓 + 亮色链节，冷却中也能看清锁链
             g.lineWidth = Math.max(3, 6.2 * k);
-            g.strokeColor = hex('#120C06', 245);
+            g.strokeColor = uiHex('#120C06', 245);
             this.arcPath(g, radius, a0, a1);
             g.stroke();
             g.lineWidth = Math.max(2, 3.8 * k);
-            g.strokeColor = hex(color, on ? 255 : 230);
+            g.strokeColor = uiHex(color, on ? 255 : 230);
             this.arcPath(g, radius, a0, a1);
             g.stroke();
             // 链节中点小圆点，强化锁链感
             const mid = (a0 + a1) * 0.5;
-            g.fillColor = hex(on ? '#FFF3C4' : '#2B2116', on ? 235 : 220);
+            g.fillColor = uiHex(on ? '#FFF3C4' : '#2B2116', on ? 235 : 220);
             g.circle(Math.cos(mid) * radius, Math.sin(mid) * radius, (on ? 2.4 : 1.9) * k);
             g.fill();
         }
         if (state === 'ready') {
             g.lineWidth = Math.max(2, 8 * k);
-            g.strokeColor = hex(goldReady, 45);
+            g.strokeColor = uiHex(goldReady, 45);
             g.circle(0, 0, radius);
             g.stroke();
         }
     }
 
+    private clearLearnedSkills(): void {
+        if (this.learnedSkillColumn?.isValid) this.learnedSkillColumn.destroy();
+        this.learnedSkillColumn = null;
+        this.learnedSkillNodes.clear();
+        this._learnedSkillKey = '';
+    }
+
+    // 已选技能展示：所有图标都位于同一列容器，从底部起点连续向上排列，不按数量换列。
+    private refreshLearnedSkills(force = false): void {
+        const learned = GD.CARD_DEFS
+            .map(def => ({ def, lv: this.cardLvOf(def.key) }))
+            .filter(entry => entry.lv > 0);
+        const signature = learned.map(e => `${e.def.key}:${e.lv}`).join('|');
+        const changed = force || signature !== this._learnedSkillKey;
+        this._learnedSkillKey = signature;
+        if (!this.learnedSkillColumn || !this.learnedSkillColumn.isValid) {
+            this.learnedSkillColumn = mkNode(this.hud, 'LearnedSkillColumn', 0, 0, 76, this.H);
+            this.learnedSkillNodes.clear();
+        }
+        const column = this.learnedSkillColumn;
+        const alive = new Set(learned.map(e => e.def.key));
+        for (const [key, item] of this.learnedSkillNodes) {
+            if (alive.has(key) && item.node.isValid) continue;
+            if (item.node.isValid) item.node.destroy();
+            this.learnedSkillNodes.delete(key);
+        }
+        // 已展示的技能保持原顺序；新获得的技能只追加到队尾（视觉最上方），不插队。
+        const learnedByKey = new Map(learned.map(entry => [entry.def.key, entry]));
+        const ordered: typeof learned = [];
+        for (const key of this.learnedSkillNodes.keys()) {
+            const entry = learnedByKey.get(key);
+            if (entry) ordered.push(entry);
+        }
+        for (const entry of learned) {
+            if (!this.learnedSkillNodes.has(entry.def.key)) ordered.push(entry);
+        }
+        // 左侧 X 与暂停键镜像；整列以圣剑按钮高度为基准略向下偏移。
+        const pausePos = this.hudRefs.pauseBtn?.getPosition();
+        const ultPos = this.hudRefs.ultBtn?.getPosition();
+        const baseX = pausePos ? -pausePos.x : -this.W / 2 + 72;
+        const baseY = (ultPos
+            ? ultPos.y
+            : -this.H / 2 + GROUND_Y + HERO_RING_CY + 44 + this.battleStageLift()
+                - Math.round(SKILL_BTN_DROP * this.skillUiScale))
+            - Math.round(LEARNED_SKILL_DOWN * this.skillUiScale);
+        column.setPosition(baseX, baseY, 0);
+        ordered.forEach(({ def, lv }, index) => {
+            // 列容器原点就是第一格中心；子节点 x 恒为 0，只有行号决定 y。
+            const y = index * LEARNED_SKILL_ROW_STEP;
+            let item = this.learnedSkillNodes.get(def.key);
+            if (!item || !item.node.isValid) {
+                const node = mkNode(column, `Learned_${def.key}`, 0, y, 76, 76);
+                tap(node, () => this.showRunSkillInfo(def.key, this.cardLvOf(def.key)), false);
+                const artKey = def.key === 'lifesteal' ? 'cardLifesteal' : def.key;
+                const icon = this.sf(`skill/${artKey}`);
+                if (icon) mkSkillIcon(node, icon, artKey, 0, 5, SKILL_ICON_SIZE.learned);
+                else mkSigil(node, 'bolt', 0, 5, 26, UI.gold, 230);
+                const lvLabel = mkLabel(node, 'Lv.1', 11, '#FFE7AE', 0, -23, 48, 16,
+                    { bold: true, wrap: false, outline: true });
+                item = { node, lv: lvLabel };
+                this.learnedSkillNodes.set(def.key, item);
+            }
+            const pos = item.node.position;
+            if (item.node.parent !== column || pos.x !== 0 || pos.y !== y) {
+                if (item.node.parent !== column) item.node.setParent(column);
+                item.node.setPosition(0, y, 0);
+            }
+            if (changed || force) item.lv.string = `Lv.${lv}`;
+        });
+    }
+
     private refreshHud(force = false): void {
         const r = this.hudRefs;
         if (!r || !r.hpRing) return;
+        this.refreshLearnedSkills(force);
         const maxHp = this.playerMaxHP();
         const pct = Math.max(0, Math.min(1, this.playerHP / maxHp));
         if (force || this._lastHpPct !== pct) {
@@ -5187,20 +6216,63 @@ export class Battle {
             this.drawHpRing(pct);
         }
         if (r.coinText) {
-            const coinStr = GD.formatNum(Math.floor(this.runCoins));
+            const coinStr = `${GD.formatNum(save.totalGold)} 军资`;
             if (r.coinText.string !== coinStr) r.coinText.string = coinStr;
         }
-        if (this.trainingFeedbackLabel
-            && !this.trainingFeedbackLabel.string.startsWith('军资不足')) {
-            const footer = `本局军资 ${GD.formatNum(this.runCoins)} · 仅本局生效`;
-            if (this.trainingFeedbackLabel.string !== footer) this.trainingFeedbackLabel.string = footer;
-        }
 
-        // 流派成型：累计投入达到阈值才亮出名字，暗金小字不闪烁
-        const done = this.doneSchools();
-        const schoolStr = done.length ? `成型 · ${done.join(' · ')}` : '';
-        if (r.schoolText.string !== schoolStr) r.schoolText.string = schoolStr;
-        r.schoolText.node.active = done.length > 0;
+        const bossDungeon = this.isBossDungeon();
+        // BOSS 副本专属 BOSS 血条：名称、阶段、血量数值与阶段刻度
+        if (r.bossPanel) {
+            const boss = bossDungeon ? this.dungeonBoss : null;
+            const alive = !!boss && boss.hp > 0;
+            r.bossPanel.active = alive;
+            if (alive && boss) {
+                if (r.bossName.string !== boss.name) r.bossName.string = boss.name;
+                const phaseText = this.dungeonBossPhaseText(boss);
+                if (r.bossPhase.string !== phaseText) r.bossPhase.string = phaseText;
+                const bossRatio = Math.max(0, Math.min(1, boss.hp / Math.max(1, boss.maxHp)));
+                const pctText = `${(bossRatio * 100).toFixed(1)}%`;
+                if (r.bossPctText.string !== pctText) r.bossPctText.string = pctText;
+                const hpText = `${GD.formatNum(Math.max(0, Math.ceil(boss.hp)))} / ${GD.formatNum(Math.ceil(boss.maxHp))}`;
+                if (r.bossHpText.string !== hpText) r.bossHpText.string = hpText;
+                const barColor = bossRatio > 0.7 ? '#F2C14E' : bossRatio > 0.4 ? '#FF8A3D' : '#FF4B3E';
+                r.bossPctText.color = hex(barColor);
+                const barKey = `${Math.round(bossRatio * 1000)}|${barColor}|${this.dungeonDef()?.key || ''}`;
+                if (force || this._lastBossBarKey !== barKey) {
+                    this._lastBossBarKey = barKey;
+                    this.drawDungeonBossBar(bossRatio, barColor);
+                }
+            }
+        }
+        const enrageLeft = Math.max(0, Math.ceil(Battle.DUNGEON_BOSS_ENRAGE_SEC - this.stageElapsed));
+        const enrageUrgent = bossDungeon && !this.dungeonEnraged && enrageLeft <= 30;
+        if (r.enragePanel) {
+            r.enragePanel.active = bossDungeon;
+            if (bossDungeon) {
+                const execution = !!this.dungeonExecution;
+                const title = execution ? '近身处决' : this.dungeonEnraged ? 'BOSS 狂暴 · 逼近中' : '狂暴倒计时';
+                const timeText = execution ? '处决中' : this.dungeonEnraged ? '已狂暴'
+                    : `${Math.floor(enrageLeft / 60)}:${`${enrageLeft % 60}`.padStart(2, '0')}`;
+                const accent = execution || enrageUrgent ? '#FF5B49'
+                    : this.dungeonEnraged ? '#FF8064' : '#F0C674';
+                if (r.enrageTitle.string !== title) r.enrageTitle.string = title;
+                if (r.enrageTime.string !== timeText) r.enrageTime.string = timeText;
+                r.enrageTitle.color = uiHex(accent);
+                r.enrageTime.color = uiHex(accent);
+                r.enrageBar.active = !this.dungeonEnraged;
+                const g = r.enrageBarG as Graphics;
+                const ratio = Math.max(0, Math.min(1, enrageLeft / Battle.DUNGEON_BOSS_ENRAGE_SEC));
+                g.clear();
+                g.fillColor = uiHex('#2A201A', 255);
+                g.roundRect(-237, -3.5, 474, 7, 3.5); g.fill();
+                if (ratio > 0) {
+                    g.fillColor = enrageUrgent ? hex('#D64535', 255) : uiHex('#B8873D', 255);
+                    g.roundRect(-237, -3.5, Math.max(8, 474 * ratio), 7, 3.5); g.fill();
+                    g.fillColor = uiHex('#FFD0A0', enrageUrgent ? 100 : 65);
+                    g.roundRect(-233, -2, Math.max(4, 466 * ratio), 1.5, 0.75); g.fill();
+                }
+            }
+        }
         const itemStr = this.itemOrder.length > 0
             ? this.itemOrder.map(k => {
                 const def = GD.runItemDef(k);
@@ -5211,157 +6283,144 @@ export class Battle {
             if (r.itemText.string !== itemStr) r.itemText.string = itemStr;
             r.itemText.node.active = !!itemStr;
         }
-        if (r.summaryBg) r.summaryBg.active = done.length > 0 || !!itemStr;
+        if (r.summaryBg) r.summaryBg.active = !bossDungeon && !!itemStr;
+        if (bossDungeon && r.itemText) r.itemText.node.active = false;
 
-        // 大招按钮：外圈能量环 + 图标亮度 + 状态提示
+        // 圣剑按钮：外圈冷却环 + 图标亮度 + 状态提示（不再有能量百分比）
         const ultState = this.ultState();
-        const cdLeft = Math.max(0, this.ultCooldownUntil - this.clock);
-        const ultKey = `${Math.floor(this.ultEnergy)}|${ultState}|${ultState === 'unavailable' ? Math.ceil(cdLeft / 100) : 0}`;
+        const cdLeft = Math.max(0, this.weaponSkillTimer.ult);
+        const ultKey = `${ultState}|${ultState === 'unavailable' ? Math.ceil(cdLeft / 100) : 0}`;
         if (force || this._lastUltKey !== ultKey) {
             this._lastUltKey = ultKey;
             this.drawUltChain();
-            const ultPct = Math.max(0, Math.min(1, this.ultEnergy / 100));
-            if (r.ultIconOp) {
-                // 0% 压暗到略可辨（150），满能量回到不透明
-                r.ultIconOp.opacity = ultState === 'ready' ? 255
-                    : ultState === 'unavailable' ? 150
-                        : Math.round(150 + 105 * ultPct);
-            }
-            if (r.ultIconArt) {
-                if (ultState === 'unavailable') {
-                    // 不可用转灰金
-                    r.ultIconArt.color = hex('#8A7A62');
-                } else {
-                    // 充能中由暗灰金渐变到纯白，拉大 0%/100% 的明暗差
-                    r.ultIconArt.color = new Color(
-                        Math.round(0x7A + (0xFF - 0x7A) * ultPct),
-                        Math.round(0x72 + (0xFF - 0x72) * ultPct),
-                        Math.round(0x64 + (0xFF - 0x64) * ultPct),
-                        255,
-                    );
-                }
-            }
-            if (r.ultIconGlow) this.drawUltGlow(ultState, ultPct);
-            this.drawUltEnergyRing(ultState, ultPct, cdLeft);
-            if (r.ultDim) r.ultDim.active = ultState === 'unavailable';
+            if (r.ultIconOp) r.ultIconOp.opacity = 255;
+            if (r.ultIconArt) r.ultIconArt.color = hex('#FFFFFF');
+            if (r.ultIconGlow) this.drawUltGlow(ultState);
+            this.drawUltCooldownRing(ultState, cdLeft);
         }
-        const ultPrompt = ultState === 'ready' ? '可 释 放'
-            : ultState === 'unavailable' ? `冷却 ${Math.ceil(cdLeft / 1000)}s`
-                : `${Math.floor(this.ultEnergy)}%`;
+        const ultPrompt = ultState === 'ready' ? '圣剑就绪' : `圣剑 ${Math.ceil(cdLeft / 1000)}s`;
         if (r.ultPrompt && r.ultPrompt.string !== ultPrompt) r.ultPrompt.string = ultPrompt;
         if (r.ultPrompt) {
-            r.ultPrompt.color = hex(ultState === 'ready' ? UI.gold
-                : ultState === 'unavailable' ? UI.muted : UI.muted);
+            r.ultPrompt.color = uiHex(ultState === 'ready' ? UI.gold : UI.muted);
         }
 
         const stage = this.stageConfig?.def;
-        const killStr = stage
+        let killStr = stage
             ? `${Math.min(this.stageWaveIndex + 1, stage.waves.length)}/${stage.waves.length}`
             : GD.formatNum(Math.floor(this.runMerit));
-        if (r.kills.string !== killStr) r.kills.string = killStr;
+        let waveCap = '击杀';
         if (stage) {
-            const waveCap = this.stageIntermission > 0 ? '下一波' : `本波剩余 ${this.stageRemaining()}`;
-            if (r.killCap.string !== waveCap) r.killCap.string = waveCap;
-            if (r.timeCap && r.timeCap.string !== '剩 余') r.timeCap.string = '剩 余';
-        } else if (r.timeCap && r.timeCap.string !== '存 活') {
-            r.timeCap.string = '存 活';
+            const bossDungeon = this.isBossDungeon();
+            waveCap = bossDungeon
+                ? (this.dungeonExecution ? '处决中' : this.dungeonEnraged ? '狂暴逼近' : '唯一首领')
+                : this.stageIntermission > 0 ? '下一波' : `本波剩余 ${this.stageRemaining()}`;
+            if (bossDungeon) {
+                killStr = this.dungeonExecution ? '!!' : this.dungeonEnraged ? '狂暴' : '1/1';
+            }
         }
-        const shownTime = stage ? Math.max(0, Math.ceil(stage.durationSec - this.stageElapsed)) : Math.floor(this.surviveTime);
-        const timeStr = `${Math.floor(shownTime / 60)}:${(shownTime % 60).toString().padStart(2, '0')}`;
-        if (r.time.string !== timeStr) r.time.string = timeStr;
-        const diffStr = `第 ${this.stageConfig.def.id} 关`;
+        const killText = `${killStr} ${waveCap}`;
+        if (r.kills.string !== killText) r.kills.string = killText;
+        const diffStr = this.stageTitle();
         if (r.diff.string !== diffStr) r.diff.string = diffStr;
 
-        const rageCdLeft = Math.max(0, this.rageCooldownUntil - this.clock);
-        const rageCooling = !this.rageMode && rageCdLeft > 0;
-        const ragePct = this.rageMode
-            ? Math.max(0, Math.min(1, this.rageTimeLeft / RAGE_DURATION_MS))
-            : rageCooling ? Math.max(0, Math.min(1, rageCdLeft / RAGE_COOLDOWN_MS)) : 1;
-        if (force || this._lastRagePct !== ragePct || this._lastRageMode !== this.rageMode) {
-            this._lastRagePct = ragePct;
-            this._lastRageMode = this.rageMode;
-            this.drawRageRing(ragePct);
-        }
-        const rageKey = `${this.rageMode ? Math.ceil(this.rageTimeLeft / 100) : 0}|${rageCooling ? Math.ceil(rageCdLeft / 100) : 0}|${this.rageMode}`;
+        const rageCdLeft = Math.max(0, this.weaponSkillTimer.rage);
+        const rageCooling = rageCdLeft > 0;
+        const rageKey = `${rageCooling ? Math.ceil(rageCdLeft / 100) : 0}`;
         if (force || this._lastRageKey !== rageKey) {
             this._lastRageKey = rageKey;
             this.drawRageButton();
         }
-        // 狂暴状态字只保留在按钮下方：狂暴 7.0s / CD 8s / 就绪
-        const ragePrompt = this.rageMode ? `狂暴 ${(this.rageTimeLeft / 1000).toFixed(1)}s`
-            : rageCooling ? `CD ${Math.ceil(rageCdLeft / 1000)}s` : '就绪';
+        const ragePrompt = rageCooling ? `战意 ${Math.ceil(rageCdLeft / 1000)}s` : '战意就绪';
         if (r.ragePrompt && r.ragePrompt.string !== ragePrompt) r.ragePrompt.string = ragePrompt;
         if (r.ragePrompt) {
-            r.ragePrompt.color = hex(this.rageMode ? this.skinFxColor()
-                : rageCooling ? UI.muted : UI.gold);
-        }
-        // 自动角标：只有解锁有效期内且子开关开启才显示，到期立即熄灭
-        this.refreshAutoCastToggle();
-        const autoUltOn = isAutoCastUnlocked() && isAutoCastEnabled('ult');
-        const autoRageOn = isAutoCastUnlocked() && isAutoCastEnabled('rage');
-        if (r.ultAutoBadge && r.ultAutoBadge.active !== autoUltOn) {
-            r.ultAutoBadge.active = autoUltOn;
-        }
-        if (r.rageAutoBadge && r.rageAutoBadge.active !== autoRageOn) {
-            r.rageAutoBadge.active = autoRageOn;
+            r.ragePrompt.color = uiHex(rageCooling ? UI.muted : UI.gold);
         }
     }
 
-    // 圆环左半环：血量，自上而下填充，多层辉光
+    // BOSS 副本专属血条的阶段文案
+    private dungeonBossPhaseText(b: Boss): string {
+        if (this.dungeonExecution === b) return '近身处决';
+        if (this.dungeonEnraged) return '狂暴逼近';
+        const key = this.dungeonDef()?.key;
+        if (key === 'boss_1') {
+            if (b.phases.has('p30')) return '负伤狂暴';
+            if (b.phases.has('p60')) return '猎场践踏';
+            return '荒原游猎';
+        }
+        if (key === 'boss_2') {
+            if (b.phases.has('p20')) return '狂暴';
+            if (b.phases.has('p40')) return '贪婪吞噬';
+            if (b.phases.has('p70')) return '卵囊守护';
+            return '沉睡巨孽';
+        }
+        if (key === 'boss_3') {
+            if (b.phases.has('p25')) return '最终审判';
+            if (b.phases.has('p50')) return '第二审判';
+            if (b.phases.has('p80')) return '第一审判';
+            return '王座静坐';
+        }
+        return '首领';
+    }
+
+    // BOSS 副本专属血条：按血量分段变色，并标出各阶段触发刻度
+    private drawDungeonBossBar(ratio: number, color: string): void {
+        const g: Graphics | undefined = this.hudRefs?.bossBarFill;
+        if (!g) return;
+        const innerW = 580;
+        const x0 = -innerW / 2;
+        g.clear();
+        if (ratio > 0) {
+            const w = Math.max(10, innerW * ratio);
+            g.fillColor = hex(color, 255);
+            g.roundRect(x0, -9, w, 18, 9);
+            g.fill();
+            g.fillColor = hex('#FFFFFF', 52);
+            g.roundRect(x0 + 3, 1, Math.max(4, w - 6), 4, 2);
+            g.fill();
+        }
+        const key = this.dungeonDef()?.key;
+        const marks = key === 'boss_1' ? [0.6, 0.3]
+            : key === 'boss_2' ? [0.7, 0.4, 0.2]
+                : [0.8, 0.5, 0.25];
+        g.fillColor = uiHex('#080606', 215);
+        for (const m of marks) {
+            g.rect(x0 + innerW * m - 1, -10, 2, 20);
+            g.fill();
+        }
+    }
+
+    // 完整血量圆环：左右两半同步显示当前生命比例，颜色随总血量变化
     private drawHpRing(pct: number): void {
-        const g: Graphics = this.hudRefs.hpRing;
-        const rad = HERO_RING_R;
-        g.clear();
-        if (pct <= 0.001) return;
-        const color = pct > 0.5 ? UI.success : (pct > 0.25 ? UI.gold : UI.danger);
-        const start = Math.PI / 2;
-        const end = start + Math.PI * Math.max(0, Math.min(1, pct)); // 左半：90°→270°
-        g.lineWidth = HERO_RING_LW_GLOW;
-        g.strokeColor = hex(color, 26);
-        this.arcPath(g, rad, start, end);
-        g.stroke();
-        g.lineWidth = HERO_RING_LW_MID;
-        g.strokeColor = hex(color, 60);
-        this.arcPath(g, rad, start, end);
-        g.stroke();
-        g.lineWidth = HERO_RING_LW_CORE;
-        g.strokeColor = hex(color, 255);
-        this.arcPath(g, rad, start, end);
-        g.stroke();
-        g.lineWidth = 2;
-        g.strokeColor = hex('#FFFFFF', 120);
-        this.arcPath(g, rad + 2, start, end);
-        g.stroke();
-    }
-
-    // 圆环右半环：狂暴主动技能，就绪=满环、冷却=进环、持续=退环
-    private drawRageRing(pct: number): void {
-        const g: Graphics = this.hudRefs.rageRing;
-        const rad = HERO_RING_R;
-        g.clear();
+        const leftG: Graphics = this.hudRefs.hpRing;
+        const rightG: Graphics = this.hudRefs.hpRingRight;
+        leftG.clear();
+        rightG.clear();
         const p = Math.max(0, Math.min(1, pct));
         if (p <= 0.001) return;
-        const active = this.rageMode;
-        const cooling = !active && this.rageCooldownRemaining() > 0;
-        const pulse = 0.5 + 0.5 * Math.sin((this.realClock / 420) * Math.PI * 2);
-        const base = active ? hex(this.skinFxColor()) : hex(cooling ? '#C79A3E' : '#FFD36B');
-        const color = active ? this.mixColor(base, hex(this.skinFxLightColor()), pulse) : base;
+        const color = p > 0.5 ? UI.success : (p > 0.25 ? UI.gold : UI.danger);
+        this.drawHpHalf(leftG, p, false, color);
+        this.drawHpHalf(rightG, p, true, color);
+    }
+
+    private drawHpHalf(g: Graphics, p: number, clockwise: boolean, color: string): void {
+        if (p <= 0.001) return;
+        const rad = HERO_RING_R;
         const start = Math.PI / 2;
-        const end = start - Math.PI * p; // 右半：90°→-90°
+        const end = start + (clockwise ? -1 : 1) * Math.PI * p;
         g.lineWidth = HERO_RING_LW_GLOW;
-        g.strokeColor = new Color(color.r, color.g, color.b, 26);
+        g.strokeColor = uiHex(color, 26);
         this.arcPath(g, rad, start, end);
         g.stroke();
         g.lineWidth = HERO_RING_LW_MID;
-        g.strokeColor = new Color(color.r, color.g, color.b, 60);
+        g.strokeColor = uiHex(color, 60);
         this.arcPath(g, rad, start, end);
         g.stroke();
         g.lineWidth = HERO_RING_LW_CORE;
-        g.strokeColor = new Color(color.r, color.g, color.b, 255);
+        g.strokeColor = uiHex(color, 255);
         this.arcPath(g, rad, start, end);
         g.stroke();
         g.lineWidth = 2;
-        g.strokeColor = hex('#FFFFFF', 110);
+        g.strokeColor = uiHex('#FFFFFF', 120);
         this.arcPath(g, rad + 2, start, end);
         g.stroke();
     }
@@ -5375,7 +6434,7 @@ export class Battle {
         }
     }
 
-    // 呼吸驱动：圆环整体慢呼吸，怒气半环按三态（静止/蓄力/满怒）调节明暗节奏
+    // 呼吸驱动：人物圆环整体慢呼吸，战意按钮单独保留状态反馈
     private updateHudBreath(): void {
         const r = this.hudRefs;
         if (!r || !r.ringNode) return;
@@ -5386,30 +6445,118 @@ export class Battle {
         r.ringNode.setScale(rs, rs, 1);
         if (r.ringOp) r.ringOp.opacity = Math.round(236 + ringWave * 16);
 
-        // 怒气半环三态：就绪慢呼吸、冷却逐渐加快、狂暴中高频心跳
-        const active = this.rageMode;
-        const cooling = !active && this.rageCooldownRemaining() > 0;
-        let period = 2600, base = 215, amp = 10;
-        if (active) {
-            period = 420; base = 150; amp = 105;
-        } else if (cooling) {
-            const p = Math.max(0, Math.min(1, 1 - this.rageCooldownRemaining() / RAGE_COOLDOWN_MS));
-            period = 1700 - p * 900;
-            base = 195; amp = 25 + p * 45;
-        } else {
-            period = 1800; base = 220; amp = 20;
-        }
-        const wave = 0.5 + 0.5 * Math.sin((t / period) * Math.PI * 2);
-        if (r.rageRingOp) r.rageRingOp.opacity = Math.round(base + wave * amp);
-        // 狂暴中按钮下方状态字轻微心跳
-        const txtBeat = active ? 1 + wave * 0.08 : 1;
-        if (r.ragePrompt) r.ragePrompt.node.setScale(txtBeat, txtBeat, 1);
+        if (r.ragePrompt) r.ragePrompt.node.setScale(1, 1, 1);
     }
 
     private _lastHpPct = -1;
-    private _lastRagePct = -1;
-    private _lastRageMode = false;
     private _lastRageKey = '';
+
+    // 局内只读信息卡：打开时暂停战斗；若此前已暂停，关闭后仍留在原界面。
+    private showInfoCard(opt: {
+        title: string; subtitle: string; color: string;
+        image?: SpriteFrame | null; artKey?: string; sigil?: Parameters<typeof mkSigil>[1];
+        levelText: string; sections: { heading: string; text: string }[];
+    }): void {
+        if (this.ended) return;
+        if (this.infoOverlay?.isValid) this.infoOverlay.destroy();
+        this.infoResumeAfterClose = !this.paused;
+        this.paused = true;
+        const ov = mkNode(this.modal, 'BattleInfo', 0, 0, this.W, this.H);
+        this.infoOverlay = ov;
+        ov.addComponent(BlockInputEvents);
+        mkRect(ov, '#050404', 0, 0, this.W, this.H, 190);
+        const panelW = Math.min(540, this.W - 64);
+        const panelH = Math.min(600, this.H - 150);
+        const panel = mkCard(ov, 0, 0, panelW, panelH, {
+            fill: UI.card, topFill: '#291B13', bottomFill: '#0B0907',
+            stroke: opt.color, strokeWidth: 1.8, radius: 15,
+            glow: opt.color, glowAlpha: 28, shadow: false,
+        });
+        panel.addComponent(BlockInputEvents);
+
+        const close = mkNode(ov, 'InfoClose', panelW / 2 - 34, panelH / 2 - 34, 58, 58);
+        mkLabel(close, '×', 30, UI.muted, 0, 1, 44, 44, { bold: true, wrap: false });
+        const closeInfo = (): void => {
+            if (this.infoOverlay?.isValid) this.infoOverlay.destroy();
+            this.infoOverlay = null;
+            if (this.infoResumeAfterClose && !this.ended) this.resumeGame();
+        };
+        tap(close, closeInfo, false);
+        tap(ov, closeInfo, false);
+
+        const top = panelH / 2;
+        const iconY = top - 94;
+        const iconSize = 92;
+        if (opt.image) {
+            if (opt.artKey) {
+                const icon = mkSkillIcon(ov, opt.image, opt.artKey, 0, iconY, SKILL_ICON_SIZE.detail);
+                icon.node.setScale(iconSize / SKILL_ICON_SIZE.detail, iconSize / SKILL_ICON_SIZE.detail, 1);
+            } else mkSprite(ov, opt.image, 0, iconY, iconSize, iconSize);
+        } else mkSigil(ov, opt.sigil || 'bolt', 0, iconY, 54, opt.color, 245);
+        mkLabel(ov, opt.title, 30, '#FFF0D2', 0, top - 168, panelW - 90, 44,
+            { bold: true, wrap: false });
+        mkLabel(ov, `${opt.subtitle} · ${opt.levelText}`, 17, opt.color,
+            0, top - 205, panelW - 72, 28, { wrap: false });
+        mkDivider(ov, 0, top - 230, panelW - 86, '#5A4532');
+
+        const bodyW = panelW - 72;
+        const bottomReserve = 96;
+        const availableH = panelH - 250 - bottomReserve;
+        const rowH = availableH / Math.max(1, opt.sections.length);
+        opt.sections.slice(0, 3).forEach((section, index) => {
+            const y = top - 258 - rowH * index;
+            mkLabel(ov, section.heading, 17, UI.gold, 0, y,
+                bodyW, 26, { align: 'left', bold: true, wrap: false });
+            const body = mkLabel(ov, section.text, 19, UI.text, 0, y - 38,
+                bodyW, Math.max(42, rowH - 44),
+                { align: 'left', wrap: true, lineHeight: 27 });
+            body.overflow = Label.Overflow.SHRINK;
+        });
+        mkButton(ov, '关闭', 0, -panelH / 2 + 44, closeInfo, {
+            variant: 'secondary', width: 220, height: 54, fontSize: 20,
+            palette: BACK_BUTTON_PALETTE, strokeWidth: 1.6,
+        });
+    }
+
+    showPetInfo(key: string): void {
+        const def = PET_DEFS.find(p => p.key === key);
+        const combat = petCombatDef(key);
+        if (!def || !combat) return;
+        const lv = Math.max(1, getPetLevel(key));
+        this.showInfoCard({
+            title: def.name,
+            subtitle: `${def.type === 'attack' ? '攻击' : def.type === 'defense' ? '防御' : '辅助'} · ${def.role}`,
+            color: def.color,
+            image: this.sf(`pet/${key}`),
+            sigil: def.sigil,
+            levelText: `${lv} 星`,
+            sections: [
+                { heading: `被动 · ${combat.passiveName}`, text: petPassiveText(key, lv) },
+                { heading: `专属技能 · ${combat.skillName}`, text: petCombatSkillText(key, lv) },
+                { heading: '出战状态', text: this.petCombat.alive(key) ? '正在出战；被击退后会在 20 秒后重新参战。' : '正在休整，20 秒后重新参战。' },
+            ],
+        });
+    }
+
+    private showRunSkillInfo(key: string, lv: number): void {
+        const def = GD.cardDef(key);
+        if (!def) return;
+        const current = GD.cardEffect(key, lv) || '当前等级暂无效果说明。';
+        const next = lv >= def.maxLv ? '已达到本局最高等级。' : GD.cardEffect(key, lv + 1);
+        this.showInfoCard({
+            title: def.name,
+            subtitle: '局内成长技能',
+            color: '#D8B76A',
+            image: this.sf(`skill/${key === 'lifesteal' ? 'cardLifesteal' : key}`),
+            artKey: key === 'lifesteal' ? 'cardLifesteal' : key,
+            sigil: 'bolt',
+            levelText: `Lv.${lv} / ${def.maxLv}`,
+            sections: [
+                { heading: '当前效果', text: current },
+                { heading: '下一级', text: next },
+            ],
+        });
+    }
 
     private togglePause(): void {
         if (this.ended) return;
@@ -5424,12 +6571,16 @@ export class Battle {
         ov.addComponent(BlockInputEvents);
         mkRect(ov, UI.bg, 0, 0, this.W, this.H, 206);
         const compact = this.H < 760;
-        const panelH = compact ? 370 : 420;
-        const panelY = compact ? 10 : 18;
-        mkCard(ov, 0, panelY, 520, panelH, {
+        const panelH = 250;
+        const panelY = compact ? 8 : 18;
+        const panel = mkCard(ov, 0, panelY, 520, panelH, {
             fill: UI.card, topFill: '#291B13', bottomFill: '#0B0907',
             stroke: '#6B5738', glow: UI.goldDeep, glowAlpha: 36, radius: 16,
-        }).name = 'Rect';
+        });
+        panel.name = 'Rect';
+        panel.addComponent(BlockInputEvents);
+        const panelInput = mkNode(ov, 'PausePanelInput', 0, panelY, 520, panelH);
+        panelInput.addComponent(BlockInputEvents);
         const titleY = panelY + panelH / 2 - 40;
         mkSigil(ov, 'shield', 0, titleY + 40, 22, UI.goldDeep, 190);
         mkLabel(ov, '已暂停', 42, UI.gold, 0, titleY, 420, 62, { bold: true });
@@ -5439,20 +6590,21 @@ export class Battle {
         const resumeY = titleY - 128;
         mkButton(ov, '继续战斗', 0, resumeY, () => this.resumeGame(),
             { variant: 'primary', width: btnW, height: btnH, fontSize: 28 }).name = 'Rect';
-        const quitY = resumeY - btnH - 18;
-        mkButton(ov, '返回主界面', 0, quitY, () => {
-            this.endStage(false, 'quit');
-        }, { variant: 'ghost', width: btnW, height: btnH, fontSize: 25 }).name = 'Rect';
-        mkLabel(ov, '退出将按当前波次结算本次挑战', 17, UI.dim, 0, quitY - btnH / 2 - 28, 440, 28);
+        mkBottomReturnButton(ov, () => this.endStage(false, 'quit', true),
+            '返回主界面', btnW, compact ? 56 : 62, 23);
+        mkLabel(ov, '返回将按当前进度完成结算；活动次数不返还',
+            16, UI.dim, 0, -this.H / 2 + BOTTOM_RETURN_BAR_HEIGHT + 18, 480, 26);
         this.pauseOverlay = ov;
     }
 
     private resumeGame(): void {
         this.paused = false;
+        // 暂停期间 clock 不推进；武器连射计时与已在场的刀光均原样保留。
         if (this.pauseOverlay && this.pauseOverlay.isValid) this.pauseOverlay.destroy();
         this.pauseOverlay = null;
         if (this.growthPanel && this.growthPanel.isValid) this.growthPanel.destroy();
         this.growthPanel = null;
+        this.refreshHud(true);
         // 暂停期间积压的升级，继续后立刻补上三选一
         this.maybeShowCardChoice();
     }
@@ -5463,77 +6615,96 @@ export class Battle {
         return this.trainingLayout().lift - 56;
     }
 
-    private trainingLayout(): { lift: number; panelH: number; rowH: number; gap: number } {
-        const compact = this.H < 760;
-        const rowH = compact ? 40 : 44;
-        const gap = 4;
-        const panelH = compact ? 188 : 204;
-        // 快捷入口已移除，只保留面板与战斗信息之间的安全间隔。
-        return { lift: panelH + 14, panelH, rowH, gap };
+    private trainingLayout(): { lift: number; panelH: number; scale: number } {
+        // 与局外共用 696×274 成长栏；窄屏/矮屏只做整体等比缩放，不分别压缩控件。
+        const scale = Math.min(1, (this.W - 24) / ACCOUNT_PANEL.width, this.H < 760 ? 0.82 : 1);
+        const panelH = ACCOUNT_PANEL.height * scale;
+        return { lift: panelH + 2, panelH, scale };
     }
 
-    // 战斗内常驻特训区：与弹窗共用本局等级、金币和升级入口。
+    // 战斗内常驻特训区：与局外共用成长栏规格，整体缩放只用于适配窄屏/矮屏。
     private buildTrainingHud(): void {
         if (this.trainingHud && this.trainingHud.isValid) this.trainingHud.destroy();
         this.trainingHud = null;
         this.trainingFeedbackLabel = null;
-        const { panelH, rowH, gap } = this.trainingLayout();
-        const bottom = -this.H / 2;
-        const panelY = bottom + 10 + panelH / 2;
-        const root = mkNode(this.hud, 'TrainingHud', 0, panelY, this.W - 20, panelH);
+        const { panelH, scale } = this.trainingLayout();
+        // 局内属性栏贴住屏幕底部，减少与战斗区之间的空档。
+        const panelY = -this.H / 2 + panelH / 2;
+        const root = mkNode(this.hud, 'TrainingHud', 0, panelY,
+            ACCOUNT_PANEL.width, ACCOUNT_PANEL.height);
+        root.setScale(scale, scale, 1);
         root.addComponent(BlockInputEvents);
         this.trainingHud = root;
-        mkRect(root, '#0B0907', 0, 0, this.W - 20, panelH, 250, 7, '#79643D', 1.3);
-        const rivets = root.addComponent(Graphics);
-        rivets.fillColor = hex('#B08C3E', 145);
-        for (const sx of [-1, 1]) {
-            for (const sy of [-1, 1]) {
-                rivets.circle(sx * (this.W / 2 - 19), sy * (panelH / 2 - 12), 2);
-            }
-        }
-        rivets.fill();
-        const barH = this.H < 760 ? 34 : 38;
-        const barY = panelH / 2 - 5 - barH / 2;
-        mkRect(root, '#302B21', 0, barY, this.W - 34, barH, 255, 5, '#9A845B', 1.2);
-        const levelCost = accountLevelCost(this.runAccountLevel);
-        mkLabel(root, `Lv.${this.runAccountLevel} ${accountTitle(this.runAccountLevel)}`,
-            this.H < 760 ? 12 : 14, '#F4E7CE', -this.W / 2 + 132, barY, 190, 28,
-            { bold: true, wrap: false });
-        this.mkRunCoinIcon(root, -this.W * 0.18, barY, 19);
-        mkLabel(root, `${GD.formatNum(accountCoinsPerSecond(this.runAccountLevel))}/秒`,
-            this.H < 760 ? 14 : 16, '#FFF4DC', -this.W * 0.095, barY, 68, 26,
-            { bold: true, wrap: false });
-        mkRect(root, '#09090A', this.W * 0.19, barY, 100, barH - 6, 255, 5, '#514435', 1);
-        const costLb = mkLabel(root, levelCost === null ? '已满级' : GD.formatNum(levelCost),
-            levelCost === null ? 12 : 17, levelCost === null ? UI.dim : '#FFFFFF',
-            this.W * 0.19, barY, 92, 26, { bold: true, wrap: false });
-        costLb.overflow = Label.Overflow.SHRINK;
-        const plusX = this.W / 2 - 48;
-        const plus = mkCard(root, plusX, barY, 36, 36, {
-            fill: levelCost === null ? '#24231F' : '#3E8C70',
-            topFill: levelCost === null ? '#34322C' : '#6DBB96',
-            stroke: levelCost === null ? '#5A554B' : '#9BDDC0', radius: 6, shadow: false,
+        this.buildRunAccountPanel(root, false);
+        this.trainingFeedbackLabel = mkLabel(this.hud, '',
+            12, UI.dim, 0, panelY + panelH / 2 + 13, this.W - 60, 20, { wrap: false });
+    }
+
+    // 局内/特训弹窗共用局外成长栏的完整结构；坐标均以面板中心为原点。
+    private buildRunAccountPanel(parent: Node, modal: boolean): void {
+        const P = ACCOUNT_PANEL;
+        mkCard(parent, 0, 0, P.width, P.height, {
+            fill: '#2B2D30', topFill: '#3A3D42', bottomFill: '#1F2124',
+            stroke: '#565A61', strokeWidth: 1.6, radius: 5, shadow: false,
         });
-        mkLabel(plus, '+', 27, levelCost === null ? '#827B70' : '#F2FFF6', 0, 0, 30, 30,
-            { bold: true, wrap: false });
+
+        const levelCost = accountLevelCost(this.runAccountLevel);
+        this.leftLabelForBattle(parent, `Lv.${this.runAccountLevel} ${accountTitle(this.runAccountLevel)}`,
+            28, '#F4E7CE', P.levelTitleX, P.barY, 230, 46);
+        const income = mkLabel(parent, `${GD.formatNum(accountCoinsPerSecond(this.runAccountLevel))}/S`,
+            22, '#FFFFFF', P.balanceX, P.barY, 116, 36, { bold: true, wrap: false });
+        income.overflow = Label.Overflow.SHRINK;
+        if (levelCost !== null) this.mkRunGoldIcon(parent, P.levelCostIconX, P.barY, 23, 42);
+        mkRect(parent, '#09090A', P.levelCostX, P.barY, P.levelCostW, 44, 255, 7, '#514435', 1.2);
+        const levelCostLb = mkLabel(parent, levelCost === null ? '已满级' : GD.formatNum(levelCost),
+            levelCost === null ? 16 : 22, levelCost === null ? UI.dim : '#FFFFFF',
+            P.levelCostX, P.barY, P.levelCostW - 10, 36, { bold: true, wrap: false });
+        levelCostLb.overflow = Label.Overflow.SHRINK;
+        const levelPlus = mkCard(parent, P.levelPlusX, P.barY, P.levelPlusSize, P.levelPlusSize, {
+            fill: levelCost === null ? '#3A3D42' : '#3E8C70',
+            topFill: levelCost === null ? '#4A4E55' : '#72C29C',
+            stroke: levelCost === null ? '#6A6F78' : '#A6E0C3', radius: 8, shadow: false,
+        });
+        mkLabel(levelPlus, '+', 24, levelCost === null ? '#8F949C' : '#F2FFF6',
+            0, 1, 30, 32, { bold: true, wrap: false });
         if (levelCost !== null) {
-            const hit = mkNode(plus, 'AccountUpgradeHit', 0, 0, 44, 44);
-            tap(hit, () => this.tryUpgradeRunAccount(levelCost));
+            tap(levelPlus, () => {
+                if (save.totalGold < levelCost) {
+                    const message = `军资不足 · 还需 ${GD.formatNum(levelCost - save.totalGold)}`;
+                    if (modal) this.showTrainingPanel(message);
+                    else this.showTrainingFeedback(message);
+                    return;
+                }
+                save.totalGold -= levelCost;
+                this.runGoldSpent += levelCost;
+                persist();
+                this.runAccountLevel = Math.min(ACCOUNT_LEVEL_MAX, this.runAccountLevel + 1);
+                audioMgr.play('upgrade', 0.7, 120);
+                if (modal) this.showTrainingPanel();
+                else {
+                    this.buildTrainingHud();
+                    this.refreshHud(true);
+                }
+            });
         }
 
-        const gridTop = barY - barH / 2 - 4;
-        const firstY = gridTop - rowH / 2;
-        const colW = (this.W - 34 - 10) / 2;
-        const colX = [-(colW + 10) / 2, (colW + 10) / 2];
         ACCOUNT_STAT_DEFS.forEach((def, i) => {
+            const col = i % 2;
             const line = Math.floor(i / 2);
-            this.mkRunTrainingRow(root, colX[i % 2], firstY - line * (rowH + gap),
-                colW, rowH, def.key,
-                message => this.showTrainingFeedback(message),
-                () => { this.buildTrainingHud(); this.refreshHud(true); });
+            this.mkRunTrainingRow(parent, P.colX[col], P.firstRowY - line * P.rowGap,
+                P.colW, def.key,
+                message => {
+                    if (modal) this.showTrainingPanel(message);
+                    else this.showTrainingFeedback(message);
+                },
+                () => {
+                    if (modal) this.showTrainingPanel();
+                    else {
+                        this.buildTrainingHud();
+                        this.refreshHud(true);
+                    }
+                });
         });
-        this.trainingFeedbackLabel = mkLabel(root, this.H < 760 ? '' : `本局军资 ${GD.formatNum(this.runCoins)} · 仅本局生效`,
-            11, UI.dim, 0, -panelH / 2 + 8, this.W - 60, 16, { wrap: false });
     }
 
     private showTrainingFeedback(message: string): void {
@@ -5541,11 +6712,13 @@ export class Battle {
     }
 
     private tryUpgradeRunAccount(cost: number): void {
-        if (this.runCoins < cost) {
-            this.showTrainingFeedback(`军资不足 · 还需 ${GD.formatNum(cost - this.runCoins)}`);
+        if (save.totalGold < cost) {
+            this.showTrainingFeedback(`军资不足 · 还需 ${GD.formatNum(cost - save.totalGold)}`);
             return;
         }
-        this.runCoins -= cost;
+        save.totalGold -= cost;
+        this.runGoldSpent += cost;
+        persist();
         this.runAccountLevel = Math.min(ACCOUNT_LEVEL_MAX, this.runAccountLevel + 1);
         audioMgr.play('upgrade', 0.7, 120);
         this.buildTrainingHud();
@@ -5568,134 +6741,87 @@ export class Battle {
         const compact = this.H < 760;
         mkLabel(ov, '特训升级', compact ? 32 : 38, '#FFF1D6', 0, top - 40, this.W - 80, 52,
             { bold: true });
-        mkLabel(ov, `本局军资 ${GD.formatNum(this.runCoins)}`, compact ? 19 : 22, '#FFFFFF',
+        mkLabel(ov, `当前军资 ${GD.formatNum(save.totalGold)}`, compact ? 19 : 22, '#FFFFFF',
             0, top - 84, this.W - 70, 32, { bold: true, wrap: false });
-        mkLabel(ov, feedback || '仅本局生效 · 用于刷新的军资不影响结束时的军资转化',
+        mkLabel(ov, feedback || '继承局外等级 · 六项费用为局外2倍 · 局内升级仅本局生效',
             15, feedback ? '#F0A092' : UI.dim, 0, top - 112, this.W - 64, 26,
             { wrap: false });
 
-        const barY = top - (compact ? 153 : 166);
-        const barW = this.W - 28;
-        mkCard(ov, 0, barY, barW, compact ? 58 : 68, {
-            fill: '#29271F', topFill: '#5A5140', bottomFill: '#11110F',
-            stroke: '#9A845B', strokeWidth: 1.6, radius: 5, shadow: false,
-        });
-        mkLabel(ov, `Lv.${this.runAccountLevel} ${accountTitle(this.runAccountLevel)}`,
-            compact ? 15 : 18, '#F4E7CE', -barW / 2 + 126, barY, 190, 38,
-            { bold: true, wrap: false });
-        this.mkRunCoinIcon(ov, -barW * 0.15, barY, 34);
-        mkLabel(ov, `${GD.formatNum(accountCoinsPerSecond(this.runAccountLevel))}/秒`,
-            compact ? 18 : 21, '#FFF4DC', -barW * 0.065, barY, 90, 34,
-            { bold: true, wrap: false });
-
-        const levelCost = accountLevelCost(this.runAccountLevel);
-        const levelCostX = barW * 0.20;
-        const levelPlusX = barW / 2 - 34;
-        this.mkRunCoinIcon(ov, levelCostX - 92, barY, 26);
-        mkRect(ov, '#09090A', levelCostX, barY, 122, 40, 255, 6, '#514435', 1.1);
-        const levelCostLb = mkLabel(ov, levelCost === null ? '已满级' : GD.formatNum(levelCost),
-            levelCost === null ? 15 : 20, levelCost === null ? UI.dim : '#FFFFFF',
-            levelCostX, barY, 112, 32, { bold: true, wrap: false });
-        levelCostLb.overflow = Label.Overflow.SHRINK;
-        const levelPlus = mkCard(ov, levelPlusX, barY, 50, 50, {
-            fill: levelCost === null ? '#24231F' : '#3E8C70',
-            topFill: levelCost === null ? '#34322C' : '#6DBB96',
-            stroke: levelCost === null ? '#5A554B' : '#9BDDC0',
-            radius: 7, shadow: false,
-        });
-        mkLabel(levelPlus, '+', 31, levelCost === null ? '#827B70' : '#F2FFF6', 0, 1, 34, 36,
-            { bold: true, wrap: false });
-        if (levelCost !== null) {
-            tap(levelPlus, () => {
-                if (this.runCoins < levelCost) {
-                    this.showTrainingPanel(`军资不足 · 还需 ${GD.formatNum(levelCost - this.runCoins)}`);
-                    return;
-                }
-                this.runCoins -= levelCost;
-                this.runAccountLevel = Math.min(ACCOUNT_LEVEL_MAX, this.runAccountLevel + 1);
-                audioMgr.play('upgrade', 0.7, 120);
-                this.showTrainingPanel();
-            });
-        }
-
-        const rowH = compact ? 66 : 80;
-        const rowGap = compact ? 7 : 12;
-        const firstY = top - (compact ? 205 : 238);
-        const colW = (this.W - 44 - 14) / 2;
-        const colX = [-(colW + 14) / 2, (colW + 14) / 2];
-        ACCOUNT_STAT_DEFS.forEach((def, i) => {
-            const col = i % 2;
-            const line = Math.floor(i / 2);
-            this.mkRunTrainingRow(ov, colX[col], firstY - line * (rowH + rowGap),
-                colW, rowH, def.key, message => this.showTrainingPanel(message),
-                () => this.showTrainingPanel());
-        });
+        const panelScale = Math.min(1, (this.W - 40) / ACCOUNT_PANEL.width,
+            (this.H - 300) / ACCOUNT_PANEL.height);
+        const panelH = ACCOUNT_PANEL.height * panelScale;
+        const panelY = -this.H / 2 + 158 + panelH / 2;
+        const panelRoot = mkNode(ov, 'RunAccountPanel', 0, panelY,
+            ACCOUNT_PANEL.width, ACCOUNT_PANEL.height);
+        panelRoot.setScale(panelScale, panelScale, 1);
+        panelRoot.addComponent(BlockInputEvents);
+        this.buildRunAccountPanel(panelRoot, true);
 
         mkButton(ov, '继续战斗', 0, -this.H / 2 + 62, () => this.resumeGame(),
             { variant: 'primary', width: 360, height: compact ? 64 : 74, fontSize: 26 }).name = 'Rect';
     }
 
-    private mkRunCoinIcon(parent: Node, x: number, y: number, size: number): void {
-        const g = mkNode(parent, 'RunCoinCost', x, y, size, size).addComponent(Graphics);
+    private mkRunGoldIcon(parent: Node, x: number, y: number, size: number, width = size * 1.6): void {
+        const art = this.sf('mainicon/gold');
+        if (art) {
+            const sprite = mkSprite(parent, art, x, y, width, size);
+            sprite.node.angle = 65;
+            return;
+        }
+        const g = mkNode(parent, 'RunGoldCost', x, y, size, size).addComponent(Graphics);
         const r = size * 0.47;
-        g.fillColor = hex('#D99B2D', 255); g.circle(0, 0, r); g.fill();
+        g.fillColor = uiHex('#D99B2D', 255); g.circle(0, 0, r); g.fill();
         g.lineWidth = Math.max(1.2, size * 0.065);
-        g.strokeColor = hex('#FFE9A8', 255); g.circle(0, 0, r - g.lineWidth * 0.5); g.stroke();
+        g.strokeColor = uiHex('#FFE9A8', 255); g.circle(0, 0, r - g.lineWidth * 0.5); g.stroke();
         g.lineWidth = Math.max(1, size * 0.045);
-        g.strokeColor = hex('#F4C75C', 210); g.circle(0, 0, r * 0.68); g.stroke();
-        g.fillColor = hex('#7C4D13', 255);
+        g.strokeColor = uiHex('#F4C75C', 210); g.circle(0, 0, r * 0.68); g.stroke();
+        g.fillColor = uiHex('#7C4D13', 255);
         const sq = size * 0.23;
         g.roundRect(-sq / 2, -sq / 2, sq, sq, Math.max(1, size * 0.04)); g.fill();
     }
 
-    private mkRunTrainingRow(parent: Node, x: number, y: number, w: number, h: number,
+    private mkRunTrainingRow(parent: Node, x: number, y: number, w: number,
         key: AccountStatKey, onFeedback: (message: string) => void, onUpgraded: () => void): void {
+        const P = ACCOUNT_PANEL;
         const def = ACCOUNT_STAT_DEFS.find(d => d.key === key)!;
         const lv = this.runStatLevels[key];
-        const cost = accountStatCost(def, lv);
-        const card = mkCard(parent, x, y, w, h, {
-            fill: '#100D0B', topFill: '#211A14', stroke: '#665541', strokeWidth: 1.2,
-            radius: 7, shadow: false,
-        });
-        const compactRow = h < 50;
-        const isHudRow = h <= 44;
-        const iconSize = isHudRow ? 27 : h * 0.62;
-        const iconX = -w / 2 + (isHudRow ? 20 : 26);
-        const textLeft = -w / 2 + (isHudRow ? 39 : 57);
-        const textW = isHudRow ? 66 : 78;
+        const cost = runAccountStatCost(def, lv);
+        const card = mkNode(parent, `RunAccountStat_${key}`, x, y, w, P.rowHeight);
         const icon = this.sf(`staticon/${key}`);
-        if (icon) mkSprite(card, icon, iconX, 1, iconSize, iconSize);
-        else mkSigil(card, key === 'attack' ? 'attackBlade' : key === 'hp' ? 'heartPlus' : 'gem',
-            iconX, 1, isHudRow ? 25 : 30, '#F0E2C7');
-        this.leftLabelForBattle(card, def.name, isHudRow ? 15 : compactRow ? 20 : 22, '#FFF1D6',
-            textLeft, isHudRow ? 8 : h * 0.22, textW, isHudRow ? 18 : 28);
-        this.leftLabelForBattle(card, accountStatValue(key, lv), isHudRow ? 12 : compactRow ? 15 : 17,
-            '#D5C6AE', textLeft, isHudRow ? -10 : -h * 0.24, textW, isHudRow ? 16 : 24);
+        if (icon) {
+            const sp = mkStatIcon(card, icon, key, -w / 2 + 25, 1, P.iconSize);
+            sp.color = uiHex('#F0E2C7');
+        } else mkSigil(card, key === 'attack' ? 'attackBlade' : key === 'hp' ? 'heartPlus' : 'gem',
+            -w / 2 + 25, 1, 31, '#F0E2C7');
+        // leftLabelForBattle 的 x 是文本框中心；P.textLeft 是主界面使用的左缘。
+        this.leftLabelForBattle(card, def.name, P.nameFontSize, P.nameColor,
+            P.textLeft + P.nameW / 2, P.nameY, P.nameW, 30);
+        const flatBonus = key === 'attack' ? save.growthAttackBonus : key === 'hp' ? save.growthHpBonus : 0;
+        this.leftLabelForBattle(card, accountStatValue(key, lv, flatBonus),
+            P.valueFontSize, P.valueColor, P.textLeft + P.valueW / 2, P.valueY, P.valueW, 26, false);
 
-        const costX = isHudRow ? w * 0.19 : w * 0.17;
-        const plusX = w / 2 - (isHudRow ? 23 : 27);
-        const costW = isHudRow ? 62 : 78;
-        this.mkRunCoinIcon(card, costX - costW / 2 - 12, 0, isHudRow ? 16 : 22);
-        mkRect(card, '#08090A', costX, 0, costW, isHudRow ? 30 : 40, 255, 5, '#514435', 1);
+        this.mkRunGoldIcon(card, P.costIconX, 0, 14, 26);
+        mkRect(card, '#08090A', P.costX, 0, P.costW, P.costH, 255, 6, '#514435', 1);
         const costLb = mkLabel(card, cost === null ? '满级' : GD.formatNum(cost),
-            cost === null ? (isHudRow ? 11 : 14) : isHudRow ? 16 : 20,
-            cost === null ? UI.dim : '#FFFFFF',
-            costX, 0, costW - 6, isHudRow ? 24 : 32, { bold: true, wrap: false });
+            cost === null ? 15 : 21, cost === null ? UI.dim : '#FFFFFF',
+            P.costX, 0, P.costW - 6, 36, { bold: true, wrap: false });
         costLb.overflow = Label.Overflow.SHRINK;
-        const plus = mkCard(card, plusX, 0, isHudRow ? 36 : 48, isHudRow ? 36 : 48, {
-            fill: cost === null ? '#24231F' : '#3E8C70',
-            topFill: cost === null ? '#34322C' : '#6DBB96',
-            stroke: cost === null ? '#5A554B' : '#9BDDC0', radius: 6, shadow: false,
+        const plus = mkCard(card, P.plusX, 0, P.plusSize, P.plusSize, {
+            fill: cost === null ? '#3A3D42' : '#3E8C70',
+            topFill: cost === null ? '#4A4E55' : '#6DBB96',
+            stroke: cost === null ? '#6A6F78' : '#9BDDC0',
+            strokeWidth: 1.5, radius: 7, shadow: false,
         });
-        const hit = mkNode(plus, 'UpgradeHit', 0, 0, 44, 44);
-        tap(hit, () => {
+        tap(plus, () => {
             if (cost === null) return;
-            if (this.runCoins < cost) {
-                onFeedback(`军资不足 · 还需 ${GD.formatNum(cost - this.runCoins)}`);
+            if (save.totalGold < cost) {
+                onFeedback(`军资不足 · 还需 ${GD.formatNum(cost - save.totalGold)}`);
                 return;
             }
             const oldMaxHp = key === 'hp' ? this.playerMaxHP() : 0;
-            this.runCoins -= cost;
+            save.totalGold -= cost;
+            this.runGoldSpent += cost;
+            persist();
             this.runStatLevels[key] = lv + 1;
             if (key === 'hp') {
                 const newMaxHp = this.playerMaxHP();
@@ -5704,15 +6830,15 @@ export class Battle {
             audioMgr.play('upgrade', 0.7, 120);
             onUpgraded();
         });
-        mkLabel(plus, cost === null ? '—' : '+', isHudRow ? 24 : 30,
-            cost === null ? '#827B70' : '#F2FFF6', 0, 1, 30, 32,
+        mkLabel(plus, cost === null ? '—' : '+', 23,
+            cost === null ? '#8F949C' : '#F2FFF6', 0, 1, 28, 30,
             { bold: true, wrap: false });
     }
 
     private leftLabelForBattle(parent: Node, text: string, fontSize: number, color: string,
-        x: number, y: number, w: number, h: number): Label {
+        x: number, y: number, w: number, h: number, bold = true): Label {
         const lb = mkLabel(parent, text, fontSize, color, x, y, w, h,
-            { align: 'left', bold: true, wrap: false });
+            { align: 'left', bold, wrap: false });
         lb.overflow = Label.Overflow.SHRINK;
         return lb;
     }
@@ -5729,20 +6855,26 @@ export class Battle {
         mkRect(ov, UI.bg, 0, 0, this.W, this.H, 224);
         this.growthPanel = ov;
 
-        // 标题与返回固定，中间概览独立滚动；矮屏不压缩流派文字。
+        // 标题与返回固定，中间概览独立滚动。
         const top = this.H / 2;
         mkSigil(ov, 'book', 0, top - 28, 26, UI.relic, 200);
         mkLabel(ov, '局内成长', 38, UI.relic, 0, top - 70, this.W - 80, 54, { bold: true });
         mkResourceBadge(ov,
-            `Lv.${this.runLevel} · 经验 ${GD.formatNum(Math.floor(this.runXP))}/${GD.formatNum(GD.xpNeed(this.runLevel))} · 倾向 ${GD.schoolName(this.focusSchool)}`,
+            `Lv.${this.runLevel} · 经验 ${GD.formatNum(Math.floor(this.runXP))}/${GD.formatNum(GD.xpNeed(this.runLevel))}`,
             0, top - 118, this.W - 50, { fontSize: 18, color: UI.relic, fill: '#120F18' });
         const viewTop = top - 154;
         const viewBottom = -this.H / 2 + 118;
         const viewH = Math.max(180, viewTop - viewBottom);
         const viewNode = mkNode(ov, 'GrowthScroll', 0, (viewTop + viewBottom) / 2, this.W - 28, viewH);
+        viewNode.addComponent(BlockInputEvents);
         const mask = viewNode.addComponent(Mask);
         mask.type = Mask.Type.GRAPHICS_RECT;
-        const contentH = 3 * (216 + 12) + 16;
+        const cardList = GD.CARD_DEFS;
+        const cardRows = Math.ceil(cardList.length / 2);
+        const cardsH = 96 + cardRows * 52;
+        const itemH = 170;
+        const gapY = 12;
+        const contentH = cardsH + itemH + gapY + 16;
         const content = mkNode(viewNode, 'Content', 0, (viewH - contentH) / 2, this.W - 28, contentH);
         let scrollOffset = 0, touchStartY = 0, startOffset = 0;
         viewNode.on(Node.EventType.TOUCH_START, (e: EventTouch) => {
@@ -5755,88 +6887,78 @@ export class Battle {
             content.setPosition(0, (viewH - contentH) / 2 + scrollOffset, 0);
         }, this);
 
-        const accent: Record<string, string> = {
-            swarm: '#E3B45C', pierce: '#8FB4D9', burst: '#E06A5A',
-            skill: '#B489E8', control: '#6FD9B8',
-        };
-        // 左三组、右两组 + 右下遗物；固定行列避免与第三组流派重叠。
+        // 全部技能卡按两列排列。
         const marginX = 20, gapX = 14;
-        const colW = (this.W - marginX * 2 - gapX) / 2;
+        const panelW = this.W - marginX * 2;
+        const colW = (panelW - gapX) / 2;
         const innerW = colW - 28;
-        const groupH = 216;
-        const gapY = 12;
-        const topY = contentH - 8;
-        const brief = (key: string, lv: number): string => GD.cardEffect(key, lv);
         const leftX = -(colW + gapX) / 2;
         const rightX = (colW + gapX) / 2;
-        const panelFills = [UI.card, UI.card, UI.card, UI.card, UI.card];
-        GD.SCHOOLS.forEach((school, si) => {
-            const colLeft = si < 3;
-            const colX = colLeft ? leftX : rightX;
-            const rowInCol = colLeft ? si : si - 3;
-            const panelTop = topY - rowInCol * (groupH + gapY);
-            const centerY = panelTop - groupH / 2;
-            const color = accent[school.key] || '#D9B26A';
-            const panel = mkCard(content, colX, centerY, colW, groupH, {
-                fill: panelFills[si], topFill: '#2B2118', stroke: '#4B3D2E',
-                strokeWidth: 1.1, radius: 10, shadow: false, accent: color,
-            });
-            panel.name = 'Rect';
-            const list = GD.CARD_DEFS.filter(c => c.school === school.key);
-            const totalLv = list.reduce((n, c) => n + this.cardLvOf(c.key), 0);
-
-            // 组标题：流派名 + 合计等级；共享细金线划分内容。
-            mkLabel(panel, school.name, 20, color, 0, groupH / 2 - 22, innerW, 28,
-                { align: 'left', bold: true, wrap: false });
-            mkLabel(panel, `合计 Lv.${totalLv}`, 17, UI.muted, 0, groupH / 2 - 22, innerW, 28,
-                { align: 'right', wrap: false });
-            mkDivider(panel, 0, groupH / 2 - 42, colW - 40, '#4B3D2E');
-
-            // 每卡两行：卡名+等级 / 完整效果；未获得降透明度但仍保持可读。
-            list.forEach((c, i) => {
-                const lv = this.cardLvOf(c.key);
-                const y1 = groupH / 2 - 66 - i * 54;
-                const y2 = y1 - 25;
-                const maxed = lv >= this.cardMaxOf(c.key);
-                const nameLb = mkLabel(panel,
-                    `${c.name} ${maxed ? 'MAX' : `Lv.${lv}/${this.cardMaxOf(c.key)}`}`,
-                    17, lv > 0 ? UI.text : UI.muted,
-                    0, y1, innerW, 24, { align: 'left', bold: lv > 0, wrap: false });
-                nameLb.overflow = Label.Overflow.SHRINK;
-                const effLb = mkLabel(panel, `　${brief(c.key, lv)}`, 17, lv > 0 ? UI.muted : UI.dim,
-                    0, y2, innerW, 24, { align: 'left', wrap: false });
-                effLb.overflow = Label.Overflow.SHRINK;
-                if (lv <= 0) {
-                    setOpacity(nameLb.node, 170);
-                    setOpacity(effLb.node, 170);
-                }
-            });
+        const topY = contentH - 8;
+        const cardsCenterY = topY - cardsH / 2;
+        const cardPanel = mkCard(content, 0, cardsCenterY, panelW, cardsH, {
+            fill: UI.card, topFill: '#2B2118', stroke: '#4B3D2E',
+            strokeWidth: 1.1, radius: 10, shadow: false, accent: '#D9B26A',
         });
-        // 右下遗物与左侧第三组使用同一行轨道，绝不跨列重叠。
-        const itemCenterY = topY - 2 * (groupH + gapY) - groupH / 2;
-        const itemPanel = mkCard(content, rightX, itemCenterY, colW, groupH, {
+        cardPanel.name = 'Rect';
+        const totalLv = cardList.reduce((n, c) => n + this.cardLvOf(c.key), 0);
+        mkLabel(cardPanel, '本局技能', 20, '#D9B26A', 0, cardsH / 2 - 22, panelW - 40, 28,
+            { align: 'left', bold: true, wrap: false });
+        mkLabel(cardPanel, `共 ${cardList.length} 张 · 合计 Lv.${totalLv}`, 17, UI.muted,
+            0, cardsH / 2 - 22, panelW - 40, 28, { align: 'right', wrap: false });
+        mkDivider(cardPanel, 0, cardsH / 2 - 42, panelW - 40, '#4B3D2E');
+
+        // 每卡两行：卡名+等级 / 完整效果；未获得降透明度但仍保持可读。
+        cardList.forEach((c, i) => {
+            const lv = this.cardLvOf(c.key);
+            const colX = i % 2 === 0 ? leftX : rightX;
+            const row = Math.floor(i / 2);
+            const y1 = cardsH / 2 - 66 - row * 52;
+            const y2 = y1 - 24;
+            const maxed = lv >= this.cardMaxOf(c.key);
+            const nameLb = mkLabel(cardPanel,
+                `${c.name} ${maxed ? 'MAX' : `Lv.${lv}/${this.cardMaxOf(c.key)}`}`,
+                17, lv > 0 ? UI.text : UI.muted,
+                colX, y1, innerW, 24, { align: 'left', bold: lv > 0, wrap: false });
+            nameLb.overflow = Label.Overflow.SHRINK;
+            const effLb = mkLabel(cardPanel, GD.cardEffect(c.key, lv), 16, lv > 0 ? UI.muted : UI.dim,
+                colX, y2, innerW, 22, { align: 'left', wrap: false });
+            effLb.overflow = Label.Overflow.SHRINK;
+            if (lv <= 0) {
+                setOpacity(nameLb.node, 170);
+                setOpacity(effLb.node, 170);
+            }
+        });
+
+        // 遗物独立放在技能总览下方，最多三项横向排列。
+        const itemTop = topY - cardsH - gapY;
+        const itemCenterY = itemTop - itemH / 2;
+        const itemPanel = mkCard(content, 0, itemCenterY, panelW, itemH, {
             fill: UI.card, topFill: '#281F31', stroke: '#5B486E',
             strokeWidth: 1.1, radius: 10, shadow: false, accent: UI.relic,
         });
         itemPanel.name = 'Rect';
-        mkLabel(itemPanel, '本局遗物', 20, UI.relic, 0, groupH / 2 - 22, innerW, 28,
+        mkLabel(itemPanel, '本局遗物', 20, UI.relic, 0, itemH / 2 - 22, panelW - 40, 28,
             { align: 'left', bold: true, wrap: false });
         mkLabel(itemPanel, `${this.itemOrder.length}/${GD.RUN_ITEM_SLOT_MAX}`, 17, UI.muted,
-            0, groupH / 2 - 22, innerW, 28, { align: 'right', wrap: false });
-        mkDivider(itemPanel, 0, groupH / 2 - 42, colW - 40, '#5B486E');
+            0, itemH / 2 - 22, panelW - 40, 28, { align: 'right', wrap: false });
+        mkDivider(itemPanel, 0, itemH / 2 - 42, panelW - 40, '#5B486E');
         if (this.itemOrder.length === 0) {
-            mkLabel(itemPanel, '暂无获得\n精英 / 大 BOSS\n掉落遗物匣', 18, UI.muted,
-                0, -22, innerW - 12, 126, { lineHeight: 30 });
+            const empty = mkLabel(itemPanel, '暂无获得 · 击败精英 / 大 BOSS 有概率掉落遗物匣',
+                18, UI.muted, 0, -30, panelW - 48, 32, { align: 'center', wrap: false });
+            empty.overflow = Label.Overflow.SHRINK;
         } else {
+            const slotW = (panelW - 40) / GD.RUN_ITEM_SLOT_MAX;
+            const startX = -(this.itemOrder.length - 1) * slotW / 2;
             this.itemOrder.forEach((k, i) => {
                 const def = GD.runItemDef(k)!;
                 const lv = this.itemLvOf(k);
-                const y1 = 42 - i * 54;
+                const x = startX + i * slotW;
                 const nameLb = mkLabel(itemPanel, `${def.name} Lv.${lv}`, 17, UI.text,
-                    0, y1, innerW, 24, { align: 'left', bold: true, wrap: false });
+                    x, 12, slotW - 16, 24, { align: 'center', bold: true, wrap: false });
                 nameLb.overflow = Label.Overflow.SHRINK;
-                const effLb = mkLabel(itemPanel, GD.runItemEffect(k, lv), 17, UI.muted,
-                    0, y1 - 25, innerW, 24, { align: 'left', wrap: false });
+                const effLb = mkLabel(itemPanel, GD.runItemEffect(k, lv), 15, UI.muted,
+                    x, -20, slotW - 16, 24, { align: 'center', wrap: false });
                 effLb.overflow = Label.Overflow.SHRINK;
             });
         }
@@ -5856,7 +6978,7 @@ export class Battle {
         let f = this.floatPool.pop();
         if (!f) {
             const n = mkNode(parent, 'Float', x, y, 600, 50);
-            const lb = mkLabel(n, text, Math.round(26 * scale), color, 0, 0, 600, 50, { bold: true });
+            const lb = mkLabel(n, text, Math.round(26 * scale), color, 0, 0, 600, 50, { bold: true, rawColor: true });
             const op = setOpacity(n, 255);
             f = { node: n, label: lb, x, y, life, maxLife: life, opacity: op };
         } else {
@@ -5898,32 +7020,69 @@ export class Battle {
         this.bloods.push(p);
     }
 
-    // 能量消失：金色光爆 + 少量火星/碎片，拾取版更亮更快
-    private spawnOrbBurst(x: number, y: number, picked: boolean): void {
-        // 大小两层光环：大的扩散，小的快速亮一下形成“光爆”核心
-        this.spawnShock(x, y, picked ? 64 : 50, '#FFE28A', picked ? 280 : 320);
-        this.spawnShock(x, y, picked ? 26 : 22, '#FFF3C4', picked ? 150 : 180);
-        const count = picked ? 5 : 7;
-        for (let i = 0; i < count; i++) {
-            if (this.sparks.length >= 80) break;
-            const a = Math.random() * Math.PI * 2;
-            const sp = (picked ? 3.4 : 2.8) * (0.6 + Math.random() * 0.7);
-            const life = picked ? 340 : 420;
-            this.sparks.push({
-                x, y,
-                vx: Math.cos(a) * sp, vy: Math.sin(a) * sp + 1.1,
-                life, maxLife: life,
-                size: (picked ? 3.2 : 2.8) * K,
-                color: i % 3 === 0 ? '#FFF3C4' : '#FFC857',
-            });
-        }
-    }
-
     private spawnShock(x: number, y: number, maxR: number, color: string, life: number): void {
         if (this.shocks.length > 16) return;
         const n = mkNode(this.fxBack, 'Shock', x, y, 4, 4);
         const g = n.addComponent(Graphics);
         this.shocks.push({ node: n, g, r: 0, maxR, life, maxLife: life, color });
+    }
+
+    // BOSS 狂暴爪击：三道短弧 + 可选交叉第二组；短命、少量、自动淡出。
+    private spawnBossClaw(x: number, y: number, angle: number, scale: number, cross: boolean): void {
+        if (this.dungeonClawFx.length >= 10) {
+            const oldest = this.dungeonClawFx.shift();
+            if (oldest && oldest.node.isValid) oldest.node.destroy();
+        }
+        const life = cross ? 520 : 430;
+        const node = mkNode(this.fxFront, 'BossClaw', x, y, 220, 180);
+        const g = node.addComponent(Graphics);
+        this.dungeonClawFx.push({
+            node, g, life, maxLife: life, angle, size: 92 * K * scale, cross,
+        });
+        for (let i = 0; i < 8; i++) {
+            const a = angle + (Math.random() - 0.5) * 1.4;
+            const sp = 2 + Math.random() * 4;
+            this.sparks.push({
+                x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+                life: 260 + Math.random() * 180, maxLife: 440,
+                size: (1.5 + Math.random() * 2) * K, color: i % 3 === 0 ? '#FFD28A' : '#FF5A43',
+            });
+        }
+    }
+
+    private updateBossClawFx(dtMs: number): void {
+        for (let i = this.dungeonClawFx.length - 1; i >= 0; i--) {
+            const fx = this.dungeonClawFx[i];
+            fx.life -= dtMs;
+            const p = Math.max(0, Math.min(1, 1 - fx.life / fx.maxLife));
+            const alpha = Math.round(235 * (1 - p * p));
+            const grow = 0.78 + p * 0.28;
+            const g = fx.g;
+            g.clear();
+            g.lineCap = Graphics.LineCap.ROUND;
+            const drawSet = (angleOffset: number): void => {
+                for (let claw = -1; claw <= 1; claw++) {
+                    const offset = claw * fx.size * 0.24;
+                    const radius = fx.size * grow * (1 - Math.abs(claw) * 0.08);
+                    const start = fx.angle + angleOffset;
+                    g.lineWidth = Math.max(2, 7 * K * (1 - p * 0.45));
+                    g.strokeColor = hex('#FF3B2F', alpha);
+                    g.arc(offset, 0, radius, start - 0.62, start + 0.62, false);
+                    g.stroke();
+                    g.lineWidth = Math.max(1, 2.2 * K);
+                    g.strokeColor = hex('#FFE0A0', Math.round(alpha * 0.75));
+                    g.arc(offset, 0, Math.max(4, radius - 5 * K),
+                        start - 0.48, start + 0.48, false);
+                    g.stroke();
+                }
+            };
+            drawSet(0);
+            if (fx.cross) drawSet(1.18);
+            if (fx.life <= 0) {
+                fx.node.destroy();
+                this.dungeonClawFx.splice(i, 1);
+            }
+        }
     }
 
     private schedule(delayMs: number, fn: () => void): void {
@@ -5959,48 +7118,8 @@ export class Battle {
         }
     }
 
-    // 2D 假布娃娃推进：物理由 Box2D 自动跑，这里只做边界 clamp + 淡出
-    private updateRagdolls(dtMs: number): void {
-        for (let i = this.ragdolls.length - 1; i >= 0; i--) {
-            const r = this.ragdolls[i];
-            r.elapsed += dtMs;
-
-            for (const p of r.pieces) {
-                const pos = p.node.position;
-                // 地面（隐形栅栏停步线高度）阻挡：掉下去被弹住
-                const floorMin = r.floorY + p.height / 2;
-                if (pos.y < floorMin) {
-                    p.node.setPosition(pos.x, floorMin, 0);
-                    p.rigid.linearVelocity = new Vec2(p.rigid.linearVelocity.x, Math.max(0, p.rigid.linearVelocity.y) * -0.35);
-                }
-                // 左右边界 clamp，防止飞出屏幕
-                if (pos.x < r.leftX + p.width / 2) {
-                    p.node.setPosition(r.leftX + p.width / 2, pos.y, 0);
-                    p.rigid.linearVelocity = new Vec2(Math.abs(p.rigid.linearVelocity.x) * 0.2, p.rigid.linearVelocity.y);
-                }
-                if (pos.x > r.rightX - p.width / 2) {
-                    p.node.setPosition(r.rightX - p.width / 2, pos.y, 0);
-                    p.rigid.linearVelocity = new Vec2(-Math.abs(p.rigid.linearVelocity.x) * 0.2, p.rigid.linearVelocity.y);
-                }
-            }
-
-            // 最后 700ms 淡出
-            const fadeStart = r.total - r.fadeDur;
-            if (r.elapsed >= fadeStart) {
-                const fadeP = Math.min(1, (r.elapsed - fadeStart) / r.fadeDur);
-                const op = Math.round(255 * (1 - fadeP));
-                for (const p of r.pieces) setOpacity(p.node, op);
-            }
-
-            if (r.elapsed >= r.total) {
-                // 关节直接挂在 piece node 上，销毁 piece 自动连带销毁
-                for (const p of r.pieces) p.node.destroy();
-                this.ragdolls.splice(i, 1);
-            }
-        }
-    }
-
     private updateEffects(dtMs: number): void {
+        this.updateBossClawFx(dtMs);
         if (this.shake > 0) {
             this.shake = Math.max(0, this.shake - dtMs / 600);
             const s = this.shake * 6;
@@ -6060,48 +7179,8 @@ export class Battle {
             }
         }
 
-        // 狂暴特效：贴图飞到场景中上方后停住，再放大并渐隐
-        for (let i = this.fxPulses.length - 1; i >= 0; i--) {
-            const f = this.fxPulses[i];
-            f.life -= dtMs;
-            const p = Math.max(0, Math.min(1, 1 - f.life / f.maxLife));
-            // 缓出飞行：前 45% 走完位移，飞行段保持原尺寸
-            const moveP = Math.min(1, p / 0.45);
-            const ease = 1 - (1 - moveP) * (1 - moveP);
-            const targetX = this.W / 2;
-            const targetY = this.H * 0.72;
-            // 到位后才开始放大 + 渐隐，两者同步推进
-            const growP = p > 0.45 ? Math.min(1, (p - 0.45) / 0.55) : 0;
-            const grow = 1 - (1 - growP) * (1 - growP);
-            const sc = 1 + grow * 0.9;
-            f.node.setScale(sc, sc, 1);
-            f.node.setPosition(
-                f.fromX + (targetX - f.fromX) * ease,
-                f.fromY + (targetY - f.fromY) * ease, 0);
-            // 狂暴贴图绕自身中心自转：方向/转速随机，持续到生命周期结束随渐隐收尾
-            f.angle += f.spin * dtMs / 1000;
-            f.node.angle = f.angle;
-            // 狂暴特效只做飞行与渐隐，不再逐帧提供震屏
-            const fadeIn = Math.min(1, p / 0.08);
-            // 到位后用 S 曲线渐隐，尾巴拖长且不跳变
-            const fadeOut = 1 - growP * growP * (3 - 2 * growP);
-            const op = setOpacity(f.node, 255);
-            op.opacity = Math.round(235 * fadeIn * fadeOut);
-            if (f.life <= 0) {
-                f.node.destroy();
-                this.fxPulses.splice(i, 1);
-            }
-        }
-
-        // 终极刀光：直线飞向画面中央，到达后停住炸开
-        this.updateUltShot(dtMs);
-        this.updateUltBurst(dtMs);
-
         // 死亡动画：原地播完死亡帧，再淡出销毁
         this.updateDeaths(dtMs);
-
-        // 2D 假布娃娃：物理散落的骨骼块
-        this.updateRagdolls(dtMs);
 
         // 能量消失的金色火星/碎片
         const sg = this.sparkG;

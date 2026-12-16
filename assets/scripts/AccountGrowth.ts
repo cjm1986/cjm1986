@@ -1,6 +1,6 @@
 // 账号等级与六项基础特训：配置只负责名称、上限、费用和显示，不直接修改存档。
 export const ACCOUNT_LEVEL_MAX = 60;
-export const ACCOUNT_LEVEL_COST_BASE = 500;
+export const ACCOUNT_LEVEL_COST_BASE = 100;
 export const ACCOUNT_LEVEL_COST_GROWTH = 1.22;
 
 // 原创西式奇幻军衔，只借鉴阶位成长的感觉，不使用既有魔兽阵营、地名或人物称号。
@@ -30,12 +30,12 @@ export interface AccountStatDef {
 }
 
 export const ACCOUNT_STAT_DEFS: AccountStatDef[] = [
-    { key: 'attack', name: '攻击', maxLv: 50, baseCost: 120, costGrowth: 1.35 },
-    { key: 'hp', name: '生命', maxLv: 50, baseCost: 100, costGrowth: 1.35 },
-    { key: 'haste', name: '攻速', maxLv: 50, baseCost: 140, costGrowth: 1.35 },
-    { key: 'lifesteal', name: '吸血', maxLv: 30, baseCost: 180, costGrowth: 1.38 },
-    { key: 'critRate', name: '爆率', maxLv: 30, baseCost: 200, costGrowth: 1.38 },
-    { key: 'critDamage', name: '爆伤', maxLv: 30, baseCost: 220, costGrowth: 1.38 },
+    { key: 'attack', name: '攻击', maxLv: 50, baseCost: 30, costGrowth: 1.35 },
+    { key: 'hp', name: '生命', maxLv: 50, baseCost: 25, costGrowth: 1.35 },
+    { key: 'haste', name: '攻速', maxLv: 50, baseCost: 35, costGrowth: 1.35 },
+    { key: 'lifesteal', name: '吸血', maxLv: 30, baseCost: 45, costGrowth: 1.38 },
+    { key: 'critRate', name: '爆率', maxLv: 30, baseCost: 50, costGrowth: 1.38 },
+    { key: 'critDamage', name: '爆伤', maxLv: 30, baseCost: 55, costGrowth: 1.38 },
 ];
 
 export function getAccountStatDef(key: string): AccountStatDef | undefined {
@@ -48,12 +48,23 @@ export function accountLevelCost(level: number): number | null {
     return Math.ceil(ACCOUNT_LEVEL_COST_BASE * Math.pow(ACCOUNT_LEVEL_COST_GROWTH, lv - 1));
 }
 
-// 每 10 级一个称号阶段：阶段内显示 1～10 级，例如第 21 级为「边地游侠 1 级」。
+// 账号等级转化为战斗内永久军资每秒产量：初始 50/秒，随等级与称号（每 10 级一阶）阶梯式增长。
+// 每个称号阶有独立的阶首产量与阶内每级增量，升阶时两档同时跳升，整体增长逐级加速。
+const ACCOUNT_INCOME_TIER_BASE = [50, 120, 260, 500, 900, 1600];
+const ACCOUNT_INCOME_TIER_STEP = [5, 10, 18, 30, 50, 80];
+
+export function accountCoinsPerSecond(level: number): number {
+    const lv = Math.max(1, Math.min(ACCOUNT_LEVEL_MAX, Math.floor(level)));
+    const tier = Math.min(ACCOUNT_INCOME_TIER_BASE.length - 1, Math.floor((lv - 1) / 10));
+    const tierLv = (lv - 1) % 10; // 阶内 0..9，阶首不累加
+    return ACCOUNT_INCOME_TIER_BASE[tier] + ACCOUNT_INCOME_TIER_STEP[tier] * tierLv;
+}
+
+// 每 10 级一个称号阶段；等级数字统一显示在称号前，称号后不再重复“X 级”。
 export function accountTitle(level: number): string {
     const lv = Math.max(1, Math.min(ACCOUNT_LEVEL_MAX, Math.floor(level)));
     const index = Math.min(ACCOUNT_TITLES.length - 1, Math.floor((lv - 1) / 10));
-    const tierLv = (lv - 1) % 10 + 1;
-    return `${ACCOUNT_TITLES[index]} ${tierLv} 级`;
+    return ACCOUNT_TITLES[index];
 }
 
 export function accountStatCost(def: AccountStatDef, level: number): number | null {
@@ -62,9 +73,52 @@ export function accountStatCost(def: AccountStatDef, level: number): number | nu
     return Math.ceil(def.baseCost * Math.pow(def.costGrowth, lv));
 }
 
-// 账号等级转化为局内金币每秒产量：1 级 1/秒，每升 1 级增加 1/秒。
-export function accountCoinsPerSecond(level: number): number {
-    return Math.max(1, Math.floor(level));
+// 局内继续提升六项特训时，使用局外同等级下一级费用的 2 倍；账号等级不套用该倍率。
+export const RUN_ACCOUNT_STAT_COST_MULT = 2;
+
+// 局外主界面成长栏的统一布局与文字规格（720 设计宽度）；局内常驻栏、特训弹窗和武器页复用。
+export const ACCOUNT_PANEL = {
+    width: 696,
+    // 属性栏整体高度上下收窄 16px，局内常驻栏、特训弹窗与局外主界面共用。
+    height: 258,
+    barY: 94,
+    dividerY: 62,
+    firstRowY: 23,
+    rowGap: 58,
+    rowHeight: 64,
+    colW: 330,
+    colX: [-165, 165] as const,
+    iconX: -140,
+    iconSize: 40,
+    textLeft: -107,
+    // 名称、当前值、下一行名称按 29px 等距排列，避免行间松紧不一。
+    nameY: 15,
+    valueY: -14,
+    nameFontSize: 23,
+    valueFontSize: 18,
+    nameW: 78,
+    valueW: 96,
+    nameColor: '#FFF1D6',
+    valueColor: '#D5C6AE',
+    costIconX: 3,
+    costX: 60,
+    costW: 80,
+    costH: 44,
+    plusX: 137,
+    plusSize: 38,
+    levelTitleX: -187,
+    balanceIconX: -48,
+    balanceX: 4,
+    levelCostIconX: 72,
+    levelCostX: 170,
+    levelCostW: 136,
+    levelPlusX: 302,
+    levelPlusSize: 40,
+} as const;
+
+export function runAccountStatCost(def: AccountStatDef, level: number): number | null {
+    const cost = accountStatCost(def, level);
+    return cost === null ? null : cost * RUN_ACCOUNT_STAT_COST_MULT;
 }
 
 // 基础特训使用固定成长：攻击 +50/级，生命 +500/级。
@@ -107,11 +161,12 @@ function trimPercent(value: number, digits = 2): string {
     return value.toFixed(digits).replace(/\.?0+$/, '');
 }
 
-export function accountStatValue(key: AccountStatKey, lv: number): string {
+export function accountStatValue(key: AccountStatKey, lv: number, flatBonus = 0): string {
     const n = Math.max(0, Math.floor(lv));
+    const bonus = Math.max(0, Math.floor(flatBonus));
     switch (key) {
-        case 'attack': return `${Math.round(accountAttackValue(n))}`;
-        case 'hp': return `${Math.round(ACCOUNT_BASE_HP + accountHpBonus(n))}`;
+        case 'attack': return `${Math.round(accountAttackValue(n) + bonus)}`;
+        case 'hp': return `${Math.round(ACCOUNT_BASE_HP + accountHpBonus(n) + bonus)}`;
         case 'haste': return `${trimPercent(accountHasteBonus(n) * 100)}%`;
         case 'lifesteal': return `${trimPercent(accountLifestealPerKill(n) * 100)}%`;
         case 'critRate': return `${trimPercent(accountCritRateBonus(n) * 100)}%`;

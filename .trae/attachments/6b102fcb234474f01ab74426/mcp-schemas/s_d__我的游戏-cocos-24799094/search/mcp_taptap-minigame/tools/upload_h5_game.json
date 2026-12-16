@@ -1,0 +1,25 @@
+{
+  "name": "upload_h5_game",
+  "description": "\n        [H5 Game Upload Workflow - Step 2]\n        Upload the H5 game to TapTap platform after user confirms info from prepare_h5_upload.\n\n        **PREREQUISITE: An app MUST be selected first.**\n        This tool reads app info from cache (selected via select_app or create_app).\n        If no app is selected, it will return an error guiding user to select one first.\n\n        **SCREEN ORIENTATION:**\n        If the selected app has no screen orientation, this tool will pause before uploading.\n        Ask the user to choose 1 (portrait) or 2 (landscape), then call this tool again with\n        screenOrientation. DO NOT guess the orientation.\n      ",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "gamePath": {
+        "type": "string",
+        "description": "**MUST be a relative path** to the H5 game build output directory.\n\n✅ Correct: \"dist\", \"build\", \"output\", \".\"\n❌ Wrong: \"/workspace/dist\", \"/tmp/build\" (absolute paths not allowed)\n\nUse the same path confirmed in prepare_h5_upload step."
+      },
+      "genre": {
+        "type": "string",
+        "description": "If user provides a specific game genre, use it directly.\n                 If user is unsure or doesn't specify, analyze the code files, game mechanics, UI elements, and gameplay features in the project directory to determine the most appropriate game genre.\n                 Available genres keys: rpg, casual, action, strategy, simulation, trivia, arcade, adventure, card, sports, racing, puzzle, educational, music, word, board, and the chinese name of the genre is 角色扮演, 休闲, 动作, 策略, 模拟, 益智, 街机, 冒险, 卡牌, 体育, 竞速, 知识问答, 教育, 音乐, 文字, 桌面和棋类.\n                 When analyzing, consider game rules, player interactions, visual elements, and core gameplay loops.\n                 If still uncertain after analysis, default to 'casual' as fallback."
+      },
+      "screenOrientation": {
+        "type": "number",
+        "enum": [
+          1,
+          2
+        ],
+        "description": "Game screen orientation: 1 = portrait, 2 = landscape. Provide this after the upload tool reports that the selected app has no orientation. Ask the user to choose; do not guess."
+      }
+    }
+  }
+}

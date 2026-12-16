@@ -1,0 +1,42 @@
+{
+  "defaults": {
+    "threshold": 92,
+    "dilation": 2,
+    "bg": 22,
+    "fg": 242,
+    "gamma": 0.85,
+    "minAlpha": 0.055,
+    "padding": 2,
+    "canvas": 96,
+    "scale": 2.2,
+    "color": "#FFF4DA"
+  },
+  "regions": {
+    "attack": {
+      "box": [50, 58, 85, 102],
+      "seeds": [[75, 70], [61, 80], [60, 86]]
+    },
+    "hp": {
+      "box": [352, 58, 392, 96],
+      "seeds": [[372, 66]]
+    },
+    "haste": {
+      "box": [50, 116, 86, 153],
+      "seeds": [[68, 128], [60, 142], [77, 140]]
+    },
+    "lifesteal": {
+      "box": [353, 115, 392, 154],
+      "seeds": [[373, 128], [363, 142], [382, 143]]
+    },
+    "critRate": {
+      "box": [49, 175, 86, 213],
+      "select": "all",
+      "minArea": 2
+    },
+    "critDamage": {
+      "box": [352, 174, 390, 213],
+      "select": "all",
+      "minArea": 2
+    }
+  }
+}

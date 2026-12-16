@@ -1,0 +1,8 @@
+{
+  "name": "get_api_event_table",
+  "description": "⚠️ CRITICAL - API-to-Event relationship table.\n\nShows: Which API call triggers which event, and WHO receives it.\n\nKey relationships AI must understand:\n- matchRoom() → You: get roomInfo, Others: get playerEnterRoom event\n- sendCustomMessage() → You: NO event, Others: get onCustomMessage event\n- updatePlayerCustomProperties() → ALL players (including you): get event\n\nThis relationship is hard to show in code template, so use this table when implementing event handlers.\n\nUse when: Implementing multiplayer logic, debugging \"why no event triggered?\"",
+  "arguments": {
+    "type": "object",
+    "properties": {}
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "name": "get_current_app_reviews",
+  "description": "**PREREQUISITE: An app MUST be selected first.** List reviews for the currently selected app only. Use this before like/reply actions so the user can inspect the review list and confirm the target review_id. Supports sort, pagination, collapsed reviews, and platform filter.",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "sort": {
+        "type": "string",
+        "description": "Review sort mode. Default: \"new\".",
+        "enum": [
+          "new",
+          "hot",
+          "spent"
+        ]
+      },
+      "from": {
+        "type": "number",
+        "description": "Pagination start offset. Default: 0."
+      },
+      "limit": {
+        "type": "number",
+        "description": "Page size. Default: 10, max: 10.",
+        "minimum": 1,
+        "maximum": 10
+      },
+      "is_collapsed": {
+        "type": "boolean",
+        "description": "Whether to query collapsed reviews."
+      },
+      "filter_platform": {
+        "type": "string",
+        "description": "Optional platform filter.",
+        "enum": [
+          "mobile",
+          "pc",
+          "web"
+        ]
+      }
+    }
+  }
+}

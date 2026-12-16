@@ -1,0 +1,59 @@
+{
+  "name": "create_leaderboard",
+  "description": "**PREREQUISITE: An app MUST be selected first.** Before calling this tool, ALWAYS call get_current_app_info to verify an app is selected. If not, guide user through: 1) Call list_developers_and_apps, 2) Show list to user and ASK them to choose, 3) Call select_app with user's choice. Create a new leaderboard on TapTap server. Auto-fetches developer_id and app_id from selected app. Returns leaderboard_id for client-side APIs.",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "description": "Leaderboard title/name (REQUIRED)"
+      },
+      "period_type": {
+        "type": "string",
+        "description": "Reset period: \"always\" (default), \"daily\", \"weekly\", \"monthly\"",
+        "enum": [
+          "always",
+          "daily",
+          "weekly",
+          "monthly"
+        ]
+      },
+      "score_type": {
+        "type": "string",
+        "description": "Score type: \"numeric\" (default), \"time\"",
+        "enum": [
+          "numeric",
+          "time"
+        ]
+      },
+      "score_order": {
+        "type": "string",
+        "description": "Score order: \"desc\" (high to low, default), \"asc\" (low to high)",
+        "enum": [
+          "desc",
+          "asc"
+        ]
+      },
+      "calc_type": {
+        "type": "string",
+        "description": "Calculation type: \"sum\" (default), \"best\", \"latest\"",
+        "enum": [
+          "sum",
+          "best",
+          "latest"
+        ]
+      },
+      "display_limit": {
+        "type": "number",
+        "description": "Display limit (optional, default 100)"
+      },
+      "period_time": {
+        "type": "string",
+        "description": "Reset time like \"08:00:00\" (required if period_type is not \"always\")"
+      }
+    },
+    "required": [
+      "title"
+    ]
+  }
+}

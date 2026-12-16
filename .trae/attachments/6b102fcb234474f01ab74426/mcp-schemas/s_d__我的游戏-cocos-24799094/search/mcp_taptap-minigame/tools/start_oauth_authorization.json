@@ -1,0 +1,8 @@
+{
+  "name": "start_oauth_authorization",
+  "description": "[Auth] Start OAuth 2.0 Device Code Flow to get authorization URL. Use this when: 1) User explicitly wants to authorize, 2) User needs to login or switch account, 3) Token expired or invalid. Returns a QR code URL for user to scan with TapTap App.",
+  "arguments": {
+    "type": "object",
+    "properties": {}
+  }
+}

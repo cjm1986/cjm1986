@@ -1,0 +1,8 @@
+{
+  "name": "get_multiplayer_guide",
+  "description": "⭐ PRIMARY entry for multiplayer/多人联机/联网游戏.\n\nCORE CONCEPT: Player A does action → sendData() → Other players receive in onDataReceived() → They see it happen.\n\nReturns: Complete guide with code template. Includes: data sync basics, PlayerId usage, sync strategies, protocol guidelines, API-event relationships, built-in debug logger.\n\n🔧 Built-in features:\n- MultiplayerManager template (complete, production-ready)\n- Debug logger system (on-screen logs, call get_debug_logger for setup)\n- Error codes reference (23 error codes)\n- Connection keep-alive\n- Message size validation (2048 bytes)\n\nUse when: User wants players to play together, sync game data, see each other's actions.\n\nPerfect for ANY creative H5 game. No game-specific logic needed.",
+  "arguments": {
+    "type": "object",
+    "properties": {}
+  }
+}

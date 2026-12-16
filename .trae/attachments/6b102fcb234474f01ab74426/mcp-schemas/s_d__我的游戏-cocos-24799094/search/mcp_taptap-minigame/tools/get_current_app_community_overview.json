@@ -1,0 +1,17 @@
+{
+  "name": "get_current_app_community_overview",
+  "description": "**PREREQUISITE: An app MUST be selected first.** Before calling this tool, ALWAYS verify the selected app context. Get community overview metrics for the currently selected app, including topic count, favorite count, page views, feed count, and trend data for an optional date range.",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "start_date": {
+        "type": "string",
+        "description": "Optional start date in YYYY-MM-DD format."
+      },
+      "end_date": {
+        "type": "string",
+        "description": "Optional end date in YYYY-MM-DD format."
+      }
+    }
+  }
+}

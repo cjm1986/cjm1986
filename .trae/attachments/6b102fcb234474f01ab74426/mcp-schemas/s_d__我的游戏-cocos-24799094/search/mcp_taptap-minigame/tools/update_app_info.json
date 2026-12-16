@@ -1,0 +1,64 @@
+{
+  "name": "update_app_info",
+  "description": "Update the app's information on TapTap platform including name, genre, description, icon, banner, screenshots, and more.",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "developerId": {
+        "type": "number",
+        "description": "The developer id of the app"
+      },
+      "appId": {
+        "type": "number",
+        "description": "The app id of the game"
+      },
+      "appName": {
+        "type": "string",
+        "description": "The name of the app"
+      },
+      "genre": {
+        "type": "string",
+        "description": "Game genre"
+      },
+      "description": {
+        "type": "string",
+        "description": "The description of the app"
+      },
+      "chattingLabel": {
+        "type": "string",
+        "description": "The name of the QQ group"
+      },
+      "chattingNumber": {
+        "type": "string",
+        "description": "The number of the QQ group"
+      },
+      "screenOrientation": {
+        "type": "number",
+        "description": "The screen orientation of the app, 1: portrait, 2: landscape"
+      },
+      "icon": {
+        "type": "string",
+        "description": "Icon URL (JPG/PNG, minimum 512x512 pixels)"
+      },
+      "banner": {
+        "type": "string",
+        "description": "Banner image URL (JPG/PNG, max 4MB, minimum 1920x1080 pixels)"
+      },
+      "screenshots": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Screenshot URLs (up to 4 images). Requirements: 1) Landscape: aspect ratio 8:3 to 8:5, min 1280x720px; 2) Portrait: aspect ratio 3:8 to 5:8, min 720x1280px; 3) All images must have the same aspect ratio as the first one."
+      },
+      "trialNote": {
+        "type": "string",
+        "description": "Developer notes for review (trial_note)"
+      }
+    },
+    "required": [
+      "developerId",
+      "appId"
+    ]
+  }
+}

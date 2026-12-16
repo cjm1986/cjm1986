@@ -1,0 +1,17 @@
+{
+  "name": "get_user_leaderboard_scores",
+  "description": "Get user leaderboard scores. Requires MAC Token authentication.",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "leaderboardId": {
+        "type": "string",
+        "description": "Leaderboard ID"
+      },
+      "limit": {
+        "type": "number",
+        "description": "Max entries (default 10)"
+      }
+    }
+  }
+}

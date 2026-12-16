@@ -5,9 +5,8 @@ import { accountAttackValue } from './AccountGrowth';
 import { checkNicknameCloud, checkNicknameLocal, safeLeaderboardName } from './ContentSecurity';
 
 // ===== 全网榜接口层 =====
-// 通道探测顺序：
-//   1. 微信云开发（wx.cloud）→ 全服榜，需在微信开发者工具/云开发控制台开通并填云环境 ID
-//   2. 本机战绩（localStorage）→ 兜底，任何环境都能用
+// 全服通道：微信云开发（wx.cloud）。
+// 拉取失败时可读取最近一次全服缓存；没有全服数据则返回空榜，不伪造本机名次。
 // 页面只依赖 fetchLeaderboard/submitRun，不感知具体通道。
 
 export type LBPeriod = 'day' | 'month' | 'all';
@@ -16,6 +15,7 @@ export type LBCategory = 'stage' | 'power';
 export interface LBEntry {
     rank: number;
     name: string;
+    avatarUrl?: string;
     kills: number;
     time: number;
     /** 本局倍速 1/2/3；旧数据默认 1 */
@@ -35,7 +35,7 @@ export interface LBData {
     myStage?: number;
     myWave?: number;
     myPower?: number;
-    /** true 表示来自全服通道，false 表示本机兜底 */
+    /** true 表示来自全服通道或全服缓存，false 表示暂无全服榜单数据 */
     online: boolean;
     note: string;
 }
@@ -117,29 +117,28 @@ function localName(): string {
         ? safeLeaderboardName(save.nickname) : '微信玩家';
 }
 
-function localData(period: LBPeriod): LBData {
-    const start = periodStart(period);
-    const rows = (save.topRuns || [])
-        .filter(r => (r.at || 0) >= start && Math.floor(Number(r.record.kills) || 0) > 0)
-        .sort((a, b) => (Number(b.record.kills) || 0) - (Number(a.record.kills) || 0)
-            || (Number(b.record.time) || 0) - (Number(a.record.time) || 0)
-            || (Number(a.at) || 0) - (Number(b.at) || 0))
-        .slice(0, 10)
-        .map((r, i): LBEntry => ({
-            rank: i + 1,
-            name: localName(),
-            kills: Math.max(0, Math.floor(r.record.kills || 0)),
-            time: Math.max(0, Math.floor(r.record.time || 0)),
-            speed: normSpeed(r.record.speed),
-        }));
-    return {
-        entries: rows,
-        myRank: 0,
-        // 本机榜的“我的最佳”必须按当前页签统计，不能拿全期 bestKills 冒充日榜/月榜
-        myKills: rows.length ? rows[0].kills : 0,
-        online: false,
-        note: '',
-    };
+function localAvatarUrl(): string {
+    if (save.leaderboardAnonymous || save.nicknameSource !== 'wechat') return '';
+    const url = String(save.wxAvatarUrl || '');
+    return /^https:\/\/(?:thirdwx|wx)\.qlogo\.cn\//.test(url) ? url : '';
+}
+
+function cloudAvatarUrl(raw: any): string {
+    const url = String(raw || '');
+    return /^https:\/\/(?:thirdwx|wx)\.qlogo\.cn\//.test(url) ? url : '';
+}
+
+// 微信昵称可能含表情、空格等本地规则不接受的字符；先保留合法字符再检查敏感词。
+function leaderboardIdentity(): { name: string; avatarUrl: string } {
+    const rawName = localName();
+    const local = checkNicknameLocal(rawName);
+    const name = local.status === 'pass' ? local.text : safeLeaderboardName(rawName);
+    const cleaned = checkNicknameLocal(name);
+    if (cleaned.status === 'blocked') {
+        console.warn('[LB] nickname rejected', cleaned.reason);
+        return { name: '', avatarUrl: '' };
+    }
+    return { name: cleaned.text, avatarUrl: localAvatarUrl() };
 }
 
 export function currentStageScore(): number {
@@ -166,29 +165,13 @@ export function currentStageProgress(): { stage: number; wave: number } {
     return { stage, wave };
 }
 
-// 基础攻击数：初始 100，攻击特训每级 +50；皮肤、大招和狂暴倍率不计入。
+// 基础攻击数：初始 100，攻击特训每级 +50，另含成长页固定攻击奖励；皮肤和技能倍率不计入。
 export function currentPowerScore(): number {
-    return Math.round(accountAttackValue(save.accountStats.attack || 0));
+    return Math.round(accountAttackValue(save.accountStats.attack || 0) + (save.growthAttackBonus || 0));
 }
 
 export function stageProgressScore(stage: number, wave: number): number {
     return Math.max(0, Math.floor(stage)) * 100000 + Math.max(0, Math.min(99999, Math.floor(wave)));
-}
-
-function localProgressData(category: LBCategory, stage: number, wave: number, power: number): LBData {
-    const value = Math.max(0, Math.floor(category === 'stage' ? stageProgressScore(stage, wave) : power));
-    const entries: LBEntry[] = value > 0 ? [{
-        rank: 1, name: localName(), kills: 0, time: 0, speed: 1,
-        stage: Math.max(0, Math.floor(stage)), wave: Math.max(0, Math.floor(wave)),
-        power: Math.max(0, Math.floor(power)),
-    }] : [];
-    return {
-        entries, myRank: entries.length ? 1 : 0, myKills: 0,
-        myStage: Math.max(0, Math.floor(stage)), myWave: Math.max(0, Math.floor(wave)),
-        myPower: Math.max(0, Math.floor(power)),
-        online: false,
-        note: category === 'stage' ? '本机关卡进度 · 关卡与最高波数' : '本机攻击 · 基础攻击力',
-    };
 }
 
 /** 结算页即时反馈：按本机榜（击杀数）计算当前成绩与上一名/上榜线的差距 */
@@ -412,16 +395,14 @@ async function writeWxRun(run: LBRun): Promise<void> {
     const wave = Math.max(0, Math.floor(Number(run.wave) || 0));
     const stageScore = stageProgressScore(stage, wave);
     const power = Math.max(0, Math.floor(Number(run.power) || 0));
-    // 匿名上榜：不上传昵称，用固定匿名名代替
-    const rawName = localName();
-    // 上传前本地再校验一次；命中直接不上榜
-    const local = checkNicknameLocal(rawName);
-    if (local.status === 'blocked') {
-        console.warn('[LB] nickname rejected locally, skip upload', local.reason);
+    // 匿名上榜：不上传昵称和头像，用固定匿名名代替
+    const identity = leaderboardIdentity();
+    if (!identity.name) {
         notifyLeaderboard('昵称未通过内容安全校验，本局未上榜');
         return;
     }
-    const nickname = local.text;
+    const nickname = identity.name;
+    const avatarUrl = identity.avatarUrl;
     // 云端兜底：真实昵称上榜前再过一次 msgSecCheck；匿名/默认名不重复消耗额度
     if (!save.leaderboardAnonymous && save.nicknameSource === 'wechat' && !!save.nickname) {
         const sec = await checkNicknameCloud(nickname, 1);
@@ -445,14 +426,14 @@ async function writeWxRun(run: LBRun): Promise<void> {
     if (!mine) {
         await withTimeout(col.add({
             data: {
-                playerId, nickname, kills, time, speed, stage, wave, stageScore, power, at,
+                playerId, nickname, avatarUrl, kills, time, speed, stage, wave, stageScore, power, at,
                 dayKey, dayKills: kills, dayTime: time, daySpeed: speed,
                 monthKey, monthKills: kills, monthTime: time, monthSpeed: speed,
             },
         }), 6000);
         return;
     }
-    const data: Record<string, any> = { nickname, at, dayKey, monthKey };
+    const data: Record<string, any> = { nickname, avatarUrl, at, dayKey, monthKey };
     // 关卡/波数与攻击都是永久进度，只升不降；旧记录没有字段时从 0 兼容。
     const oldStage = Math.max(0, Math.floor(Number(mine.stage) || 0));
     const oldWave = Math.max(0, Math.floor(Number(mine.wave) || 0));
@@ -504,13 +485,10 @@ export function syncLeaderboardIdentity(): void {
     const db = wxDb();
     if (!db) return;
     const epoch = submitEpoch;
-    const rawName = localName();
-    const local = checkNicknameLocal(rawName);
-    if (local.status === 'blocked') {
-        console.warn('[LB] identity nickname rejected locally', local.reason);
-        return;
-    }
-    const nickname = local.text;
+    const identity = leaderboardIdentity();
+    if (!identity.name) return;
+    const nickname = identity.name;
+    const avatarUrl = identity.avatarUrl;
     const needCloud = !save.leaderboardAnonymous && save.nicknameSource === 'wechat' && !!save.nickname;
     wxSubmitQueue = wxSubmitQueue.then(async () => {
         if (epoch !== submitEpoch) return;
@@ -526,7 +504,7 @@ export function syncLeaderboardIdentity(): void {
             { data?: Array<Record<string, any>> } | undefined;
         const mine = mineRes?.data?.[0];
         if (!mine || epoch !== submitEpoch) return;
-        await withTimeout(col.doc(mine._id).update({ data: { nickname } }), 6000);
+        await withTimeout(col.doc(mine._id).update({ data: { nickname, avatarUrl } }), 6000);
     }).catch(e => console.warn('[LB] sync identity fail', e));
 }
 
@@ -550,6 +528,7 @@ const wxAdapter: LBAdapter = {
         const entries = list.map((r: any, i: number): LBEntry => ({
             rank: i + 1,
             name: safeLeaderboardName(r?.nickname),
+            avatarUrl: cloudAvatarUrl(r?.avatarUrl || r?.wxAvatarUrl),
             kills: rowScore(r, 'all'),
             time: rowTime(r, 'all'),
             speed: rowSpeed(r, 'all'),
@@ -593,6 +572,8 @@ const ADAPTERS: LBAdapter[] = [wxAdapter];
 
 /** 拉取关卡榜或攻击榜；全服通道不可用时自动回退本机进度 */
 export async function fetchLeaderboard(period: LBPeriod, category: LBCategory): Promise<LBData> {
+    // 进入榜单时会先同步昵称/头像；等待写库完成，避免第一次拉取仍读到旧资料。
+    if (cloudEnabled) await wxSubmitQueue.catch(() => { /* 单条失败不阻塞榜单读取 */ });
     let tried = false;
     for (const a of ADAPTERS) {
         if (!a.available()) continue;
@@ -622,13 +603,16 @@ export async function fetchLeaderboard(period: LBPeriod, category: LBCategory): 
         };
     }
     const progress = currentStageProgress();
-    const local = localProgressData(category, progress.stage, progress.wave, currentPowerScore());
-    local.note = !cloudEnabled
-        ? '未同意云端授权，仅显示本机进度'
-        : tried
-            ? '全服榜单连接失败，已显示本机进度'
-            : '全服榜单暂未开放，先显示本机进度';
-    return local;
+    return {
+        entries: [], myRank: 0, myKills: 0,
+        myStage: progress.stage, myWave: progress.wave, myPower: currentPowerScore(),
+        online: false,
+        note: !cloudEnabled
+            ? '未开启云端榜单'
+            : tried
+                ? '全服榜单连接失败，请稍后重试'
+                : '全服榜单暂未开放',
+    };
 }
 
 function readCacheAt(period: LBPeriod, category: LBCategory): number {

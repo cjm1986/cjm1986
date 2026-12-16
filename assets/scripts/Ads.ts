@@ -2,8 +2,32 @@
 // 为空 / 非微信环境 / 加载失败时一律按「未获得」返回，由调用方给提示。
 export const REWARDED_AD_UNIT_RESULT = '';
 export const REWARDED_AD_UNIT_REVIVE = '';
+// 成长页通关奖励双倍；未配置时按钮会提示广告暂不可用。
+export const REWARDED_AD_UNIT_GROWTH = '';
 
 export type RewardedAdResult = 'completed' | 'not_completed' | 'unavailable';
+
+// 仅用于本地浏览器验证成长双倍流程；微信环境、正式域名和其他广告位不启用。
+export function isLocalGrowthAdMock(): boolean {
+    if (REWARDED_AD_UNIT_GROWTH) return false;
+    const w = globalThis as any;
+    if (w.wx && typeof w.wx.createRewardedVideoAd === 'function') return false;
+    try {
+        const host = w.location?.hostname;
+        return host === 'localhost' || host === '127.0.0.1';
+    } catch {
+        return false;
+    }
+}
+
+// 本地模拟完整观看；不接触任何真实广告 SDK，也不改变正式环境的发奖判定。
+export function showLocalGrowthAdMock(): Promise<RewardedAdResult> {
+    return new Promise(resolve => {
+        const w = globalThis as any;
+        const timer = typeof w.setTimeout === 'function' ? w.setTimeout : setTimeout;
+        timer(() => resolve('completed'), 350);
+    });
+}
 
 const adCache: Record<string, any> = {};
 

@@ -1,0 +1,188 @@
+@echo off
+chcp 65001 >nul
+setlocal
+
+rem ============================================================
+rem  《碎链者》Cocos Creator 工程 —— 首次推送到 GitHub
+rem  用法：把本文件放到工程根目录，双击运行
+rem  仓库：https://github.com/cjm1986/CJM1986.git
+rem  说明：本脚本不包含任何密码或 token，认证由 Git 弹窗或凭据管理器完成
+rem ============================================================
+
+set "REPO_URL=https://github.com/cjm1986/CJM1986.git"
+set "BRANCH=main"
+set "COMMIT_MSG=碎链者：首次上传工程"
+
+rem 自动进入脚本所在目录，避免从别处双击时工作目录不对
+cd /d "%~dp0"
+if errorlevel 1 (
+    echo [错误] 无法进入脚本所在目录：%~dp0
+    goto :fail
+)
+
+echo ============================================================
+echo   目标仓库：%REPO_URL%
+echo   当前目录：%CD%
+echo ============================================================
+echo.
+
+echo [1/9] 检查 Git 是否可用 ...
+git --version >nul 2>&1
+if errorlevel 1 (
+    echo [错误] 没有找到 git 命令。
+    echo        请先安装 Git for Windows，装好之后重新打开窗口再运行本脚本。
+    goto :fail
+)
+git --version
+echo.
+
+echo [2/9] 准备 .gitignore ...
+if exist ".gitignore" (
+    echo        已存在 .gitignore，保持原样，不覆盖。
+) else (
+    (
+        echo library/
+        echo temp/
+        echo local/
+        echo build/
+        echo profiles/
+        echo node_modules/
+        echo *.log
+    ) > ".gitignore"
+    echo        已创建 .gitignore：library/ temp/ local/ build/ profiles/ node_modules/ *.log
+)
+echo.
+
+echo [3/9] 初始化 Git 仓库 ...
+git init >nul 2>&1
+if errorlevel 1 (
+    echo [错误] git init 执行失败，请确认当前目录可写。
+    goto :fail
+)
+echo        仓库已就绪。
+echo.
+
+echo [4/9] 设置分支名为 %BRANCH% ...
+git rev-parse --verify HEAD >nul 2>&1
+if errorlevel 1 (
+    git symbolic-ref HEAD refs/heads/%BRANCH%
+) else (
+    git branch -M %BRANCH%
+)
+if errorlevel 1 (
+    echo [错误] 无法把当前分支设置为 %BRANCH%。
+    goto :fail
+)
+echo        当前分支：%BRANCH%
+echo.
+
+echo [5/9] 配置远端 origin ...
+git remote get-url origin >nul 2>&1
+if errorlevel 1 (
+    git remote add origin "%REPO_URL%"
+    if errorlevel 1 (
+        echo [错误] 添加远端 origin 失败。
+        goto :fail
+    )
+    echo        已添加 origin。
+) else (
+    git remote set-url origin "%REPO_URL%"
+    if errorlevel 1 (
+        echo [错误] 修改远端 origin 地址失败。
+        goto :fail
+    )
+    echo        已更新 origin 地址。
+)
+echo.
+
+echo [6/9] 拉取远端并让本地分支接上远端历史 ...
+git fetch origin
+if errorlevel 1 (
+    echo [错误] git fetch origin 失败。
+    echo        可能是网络不通、代理设置有问题，或仓库需要认证。
+    echo        请确认能打开 GitHub 后重新运行本脚本。
+    goto :fail
+)
+git rev-parse --verify "origin/%BRANCH%" >nul 2>&1
+if errorlevel 1 (
+    echo [错误] 远端不存在 %BRANCH% 分支，无法对齐历史。
+    goto :fail
+)
+git reset --soft "origin/%BRANCH%"
+if errorlevel 1 (
+    rem 全新空仓库里 reset --soft 可能解析不到 HEAD，直接把分支引用指到远端提交
+    git update-ref "refs/heads/%BRANCH%" "origin/%BRANCH%"
+)
+if errorlevel 1 (
+    echo [错误] 无法把本地分支接到 origin/%BRANCH% 上。
+    goto :fail
+)
+rem 本地没有 README.md 时把远端的那个补回来，避免误删远端的 Initial commit 内容
+if not exist "README.md" (
+    git checkout HEAD -- README.md >nul 2>&1
+)
+echo        本地分支已接到 origin/%BRANCH%，文件保持原样。
+echo.
+
+echo [7/9] 检查提交者身份 ...
+git config --get user.name >nul 2>&1
+if errorlevel 1 (
+    git config user.name "cjm1986"
+    echo        未配置 user.name，已设置本地 user.name = cjm1986
+)
+git config --get user.email >nul 2>&1
+if errorlevel 1 (
+    git config user.email "188801529@qq.com"
+    echo        未配置 user.email，已设置本地 user.email = 188801529@qq.com
+)
+echo.
+
+echo [8/9] 添加文件并提交 ...
+git add .
+if errorlevel 1 (
+    echo [错误] git add . 失败。
+    goto :fail
+)
+git diff --cached --quiet
+if errorlevel 1 (
+    git commit -m "%COMMIT_MSG%"
+    if errorlevel 1 (
+        echo [错误] git commit 失败，请查看上方提示。
+        goto :fail
+    )
+    echo        已生成提交：%COMMIT_MSG%
+) else (
+    echo        没有可提交的改动，跳过 commit。
+)
+echo.
+
+echo [9/9] 推送到 GitHub ...
+echo        如果弹出登录窗口，请用拥有该仓库权限的 GitHub 账号登录授权。
+git push -u origin %BRANCH%
+if errorlevel 1 (
+    echo [错误] git push 失败，常见原因：
+    echo        - 未认证，或认证窗口被取消；
+    echo        - 网络、代理不通；
+    echo        - 有单个文件超过 100MB，GitHub 会直接拒绝；
+    echo        - 仓库分支保护规则禁止直接推送。
+    goto :fail
+)
+echo.
+git --no-pager log --oneline -3
+echo.
+echo ============================================================
+echo   完成！工程已推送到：
+echo   %REPO_URL%
+echo   浏览器打开上面的地址即可确认文件。
+echo ============================================================
+pause
+exit /b 0
+
+:fail
+echo.
+echo ============================================================
+echo   操作未完成，请按上面的提示处理后再双击本脚本重试。
+echo   本脚本可以重复运行，已完成的步骤会自动跳过。
+echo ============================================================
+pause
+exit /b 1

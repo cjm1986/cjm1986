@@ -1,0 +1,29 @@
+{
+  "name": "reply_current_app_review",
+  "description": "**PREREQUISITE: An app MUST be selected first.** Reply to a specific review as the official app identity. **CRITICAL: Always make sure the user has reviewed and approved the reply content before calling this tool.** The server applies risk grading: LOW can be sent directly, MEDIUM/HIGH usually return a draft and need explicit follow-up confirmation. Only set confirm_high_risk=true after the user explicitly approves sending the risky draft.",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "review_id": {
+        "type": "number",
+        "description": "Target review ID to reply to."
+      },
+      "contents": {
+        "type": "string",
+        "description": "Official reply content to send."
+      },
+      "reply_comment_id": {
+        "type": "number",
+        "description": "Optional comment ID if replying to a specific review reply."
+      },
+      "confirm_high_risk": {
+        "type": "boolean",
+        "description": "Only set to true after the user explicitly confirms sending a MEDIUM/HIGH risk draft."
+      }
+    },
+    "required": [
+      "review_id",
+      "contents"
+    ]
+  }
+}

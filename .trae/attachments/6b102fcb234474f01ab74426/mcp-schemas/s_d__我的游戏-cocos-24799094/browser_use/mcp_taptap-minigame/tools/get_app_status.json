@@ -1,0 +1,20 @@
+{
+  "name": "get_app_status",
+  "description": "Get the review status of an app/game. Use this to check if the app is published, under review, or rejected.",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "app_id": {
+        "type": "number",
+        "description": "App ID to check status for"
+      },
+      "ignore_cache": {
+        "type": "boolean",
+        "description": "If true, force refresh data from server regardless of cache TTL. Default false."
+      }
+    },
+    "required": [
+      "app_id"
+    ]
+  }
+}

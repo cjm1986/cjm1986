@@ -1,0 +1,9 @@
+{
+  "name": "get_cloud_save_integration_guide",
+  "description": "Get complete Cloud Save integration workflow guide for TapTap Minigame and H5 games.\n\nThis tool provides:\n- Complete workflow for saving and loading game data to/from cloud\n- File system operations (writeFile, readFile) for local storage\n- Cloud archive operations (create, update, delete, list)\n- Error codes and troubleshooting guide\n- Best practices and code examples\n\nUse this tool when user asks about:\n- How to implement cloud save in their game\n- How to save/load game progress to cloud\n- Cloud save architecture and workflow\n- File system operations for save data",
+  "arguments": {
+    "type": "object",
+    "properties": {},
+    "required": []
+  }
+}

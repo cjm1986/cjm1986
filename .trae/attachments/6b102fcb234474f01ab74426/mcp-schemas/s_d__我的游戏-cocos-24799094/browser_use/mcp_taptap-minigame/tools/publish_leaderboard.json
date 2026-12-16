@@ -1,0 +1,21 @@
+{
+  "name": "publish_leaderboard",
+  "description": "**PREREQUISITE: An app MUST be selected first.** Publish leaderboard or set to whitelist-only mode. Before calling this tool, ensure an app is selected by calling get_current_app_info. **IMPORTANT: If the leaderboard ID is not clear, call list_leaderboards first, show the list to the user, and ASK them which leaderboard they want to publish - DO NOT automatically select a leaderboard.**",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number",
+        "description": "Leaderboard database ID (required)"
+      },
+      "publish": {
+        "type": "boolean",
+        "description": "true=publish (public), false=whitelist only (required)"
+      }
+    },
+    "required": [
+      "id",
+      "publish"
+    ]
+  }
+}

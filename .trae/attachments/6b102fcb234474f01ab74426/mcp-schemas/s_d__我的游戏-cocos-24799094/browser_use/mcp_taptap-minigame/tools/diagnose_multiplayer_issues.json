@@ -1,0 +1,8 @@
+{
+  "name": "diagnose_multiplayer_issues",
+  "description": "🔍 Diagnose common multiplayer issues.\n\nUse when user reports:\n- Players not visible / 看不到其他玩家\n- Position not syncing / 位置不同步\n- Connection failed / 连接失败\n- Data not received / 收不到数据\n\nReturns: Checklist with solutions for each issue.",
+  "arguments": {
+    "type": "object",
+    "properties": {}
+  }
+}

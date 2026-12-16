@@ -1,0 +1,8 @@
+{
+  "name": "check_environment",
+  "description": "Check environment configuration and user authentication status. Use this to verify the current TAPTAP_MCP_ENV, signer mode, TAPTAP_MCP_MAC_TOKEN, and TAPTAP_MCP_CLIENT_ID configuration. If the user asks how to switch between production and RND, call get_environment_switch_guide.",
+  "arguments": {
+    "type": "object",
+    "properties": {}
+  }
+}

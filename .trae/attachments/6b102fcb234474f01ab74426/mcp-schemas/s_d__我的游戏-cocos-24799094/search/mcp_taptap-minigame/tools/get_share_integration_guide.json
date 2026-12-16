@@ -1,0 +1,9 @@
+{
+  "name": "get_share_integration_guide",
+  "description": "⭐ READ THIS FIRST when user wants to integrate/接入/setup/add share功能. Returns complete step-by-step workflow for TapTap Share API. CRITICAL: Emphasizes NO SDK installation - tap is global object. Use this BEFORE making any implementation plans. Covers: 1) Server-side template creation workflow, 2) Client-side API usage (tap.showShareboard, tap.onShareMessage), 3) Template code mapping, 4) Audit status checking.",
+  "arguments": {
+    "type": "object",
+    "properties": {},
+    "required": []
+  }
+}

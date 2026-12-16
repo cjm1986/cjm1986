@@ -1,0 +1,29 @@
+{
+  "name": "get_debug_feedbacks",
+  "description": "\n        [H5 Debug Workflow]\n        Pull user debug feedback records for the selected app, download artifacts (screenshots/logs),\n        and generate AI-ready debug context files.\n\n        **PREREQUISITE: An app MUST be selected first.**\n        Before calling this tool, ALWAYS call get_current_app_info to verify an app is selected.\n        If not selected, guide user through:\n        1) Call list_developers_and_apps to show available apps\n        2) Show list to user and ASK them to choose\n        3) Call select_app with user's choice\n        4) Then call this tool\n\n        **DEFAULT BEHAVIOR:**\n        - fetch_and_mark_processed defaults to true\n        - download_assets defaults to true\n        - downloaded files are saved under logs/feed_back/feedback_{id}/\n\n        **CALLING POLICY FOR AGENTS:**\n        - If user says \"拉取/查看反馈\" without explicit read-only intent, DO NOT pass fetch_and_mark_processed.\n          Let default behavior (true) apply.\n        - ONLY pass fetch_and_mark_processed=false when user explicitly requests read-only\n          behavior (e.g. \"只查看，不标记处理\").\n        - When user provides a moment_id (or a TapTap moment URL), pass it via moment_id param to fetch a single feedback.\n          In this case, fetch_and_mark_processed is automatically forced to false (read-only single lookup).\n      ",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "type": "number",
+        "description": "How many feedback records to pull (1-10, default 3)."
+      },
+      "status": {
+        "type": "number",
+        "description": "Feedback status filter:\n- 0: all\n- 1: unprocessed\n- 2: processed\n\nWhen fetch_and_mark_processed=true, status filter will be ignored by server."
+      },
+      "fetch_and_mark_processed": {
+        "type": "boolean",
+        "description": "Pull unprocessed records and mark them processed on server. Default true. Set false only for explicit read-only requests. When true, status is ignored."
+      },
+      "download_assets": {
+        "type": "boolean",
+        "description": "Whether to download feedback JSON/screenshot/log files to local workspace. Default true."
+      },
+      "moment_id": {
+        "type": "string",
+        "description": "Optional. Filter to a single feedback by moment_id. Accepts either a pure numeric ID (e.g. \"795659996946762795\") or a full TapTap moment URL (e.g. \"https://www.taptap.cn/moment/795659996946762795\") — the handler will extract the numeric ID. When provided, server returns only the matching record, and fetch_and_mark_processed is forced to false (read-only single lookup). MUST be passed as a string to preserve precision for large IDs."
+      }
+    }
+  }
+}

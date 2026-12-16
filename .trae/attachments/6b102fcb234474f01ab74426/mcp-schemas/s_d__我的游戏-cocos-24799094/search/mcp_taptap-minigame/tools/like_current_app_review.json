@@ -1,0 +1,16 @@
+{
+  "name": "like_current_app_review",
+  "description": "**PREREQUISITE: An app MUST be selected first.** Like a specific review for the currently selected app. **IMPORTANT: Before calling this tool, first identify the target review by calling get_current_app_reviews or by showing the exact review to the user, then ASK for confirmation. DO NOT guess the target review_id.** This tool only supports a single review like action.",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "review_id": {
+        "type": "number",
+        "description": "Target review ID to like."
+      }
+    },
+    "required": [
+      "review_id"
+    ]
+  }
+}

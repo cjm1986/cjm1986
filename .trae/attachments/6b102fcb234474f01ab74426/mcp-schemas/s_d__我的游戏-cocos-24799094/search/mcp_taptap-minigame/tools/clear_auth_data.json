@@ -1,0 +1,17 @@
+{
+  "name": "clear_auth_data",
+  "description": "Clear all cached authentication data and app selection. Use this when: 1) MAC Token expired or invalid, 2) Want to switch accounts, 3) Need to reset authentication. This will clear both OAuth token file and app cache.",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "clear_token": {
+        "type": "boolean",
+        "description": "Clear OAuth token file (default: true)"
+      },
+      "clear_cache": {
+        "type": "boolean",
+        "description": "Clear app selection cache (default: true)"
+      }
+    }
+  }
+}

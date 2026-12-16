@@ -1,0 +1,8 @@
+{
+  "name": "generate_local_guide",
+  "description": "📄 Generate MULTIPLAYER_GUIDE.md for user project root. Creates persistent reference with API rate limits, playerId rules, data structures. Enables context persistence across conversations. Use at project start.",
+  "arguments": {
+    "type": "object",
+    "properties": {}
+  }
+}

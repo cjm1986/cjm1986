@@ -1,0 +1,16 @@
+{
+  "name": "search_share_docs",
+  "description": "[Documentation] Search Share API documentation by keyword. Use this when: 1) User asks about share API usage, 2) Need to find specific API documentation (tap.showShareboard, tap.onShareMessage, etc.), 3) Looking for code examples or integration guides. Returns relevant documentation snippets and suggestions.",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string",
+        "description": "Search keyword (REQUIRED). Examples: \"showShareboard\", \"onShareMessage\", \"share panel\", \"分享\", \"template\", etc."
+      }
+    },
+    "required": [
+      "query"
+    ]
+  }
+}

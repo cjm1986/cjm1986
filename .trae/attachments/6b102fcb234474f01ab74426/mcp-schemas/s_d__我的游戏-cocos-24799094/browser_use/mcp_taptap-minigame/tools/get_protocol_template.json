@@ -1,0 +1,8 @@
+{
+  "name": "get_protocol_template",
+  "description": "⚠️ CRITICAL - Communication protocol template to ensure consistency.\n\nPURPOSE: Prevent AI from using different protocols for different features.\n\nCOMMON MISTAKE (AI often does this):\n- Feature 1: { type: 'click', x, y }\n- Feature 2: { action: 'move', pos: {x, y} }  ❌ Inconsistent!\n\nSOLUTION: Define protocol ONCE at project start, reuse for ALL features:\n- All messages: { type: string, ...data }\n- Consistent structure across all game features\n\nUse when: Starting multiplayer implementation, adding new interaction types.\n\nThis is a MAJOR source of bugs - keep protocol consistent!",
+  "arguments": {
+    "type": "object",
+    "properties": {}
+  }
+}

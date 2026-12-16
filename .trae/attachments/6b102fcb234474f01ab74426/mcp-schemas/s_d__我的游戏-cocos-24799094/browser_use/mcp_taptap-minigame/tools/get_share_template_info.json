@@ -1,0 +1,24 @@
+{
+  "name": "get_share_template_info",
+  "description": "**PREREQUISITE: An app MUST be selected first.** Before calling this tool, ensure an app is selected by calling get_current_app_info. **IMPORTANT: If the template_code is not clear, call list_share_templates first, show the list to the user, and ASK them which template they want to query - DO NOT automatically select a template.** Get detailed information about a specific share template by template_code. Use this to: 1) Check audit status before using template in client, 2) Get template_code details for tap.showShareboard() API, 3) View audit reason if rejected, 4) Verify template is approved (status=1) before implementation. Returns full template info including status, contents, remark, and audit_reason. NOTE: To modify or delete templates, please use TapTap Developer Center (https://developer.taptap.cn).",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "developer_id": {
+        "type": "number",
+        "description": "Developer ID (optional, will be auto-filled from context or cache)"
+      },
+      "app_id": {
+        "type": "number",
+        "description": "App ID (optional, will be auto-filled from context or cache)"
+      },
+      "template_code": {
+        "type": "string",
+        "description": "Template code (REQUIRED). This is the identifier returned by create_share_template. Used as templateId parameter in client-side tap.showShareboard({ templateId: \"...\" }) API."
+      }
+    },
+    "required": [
+      "template_code"
+    ]
+  }
+}

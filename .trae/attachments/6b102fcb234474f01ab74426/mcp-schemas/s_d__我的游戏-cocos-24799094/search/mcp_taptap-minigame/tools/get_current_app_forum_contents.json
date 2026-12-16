@@ -1,0 +1,31 @@
+{
+  "name": "get_current_app_forum_contents",
+  "description": "**PREREQUISITE: An app MUST be selected first.** Read forum contents for the currently selected app only. Use this to inspect the game forum feed before summarizing community topics. This tool is scoped to the selected app and MUST NOT be used for cross-game browsing.",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string",
+        "description": "Forum flow type. Default: \"feed\"."
+      },
+      "sort": {
+        "type": "string",
+        "description": "Sort mode. Default: \"default\"."
+      },
+      "from": {
+        "type": "number",
+        "description": "Pagination start offset. Default: 0."
+      },
+      "limit": {
+        "type": "number",
+        "description": "Page size. Default: 10, max: 20.",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "group_label_id": {
+        "type": "number",
+        "description": "Optional forum sub-group label ID."
+      }
+    }
+  }
+}

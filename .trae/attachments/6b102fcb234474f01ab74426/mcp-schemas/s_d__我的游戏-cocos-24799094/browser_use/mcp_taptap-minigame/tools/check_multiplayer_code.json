@@ -1,0 +1,16 @@
+{
+  "name": "check_multiplayer_code",
+  "description": "✅ Check multiplayer code before deployment.\n\nDetects:\n- Missing rate limiting\n- Wrong field names (playerId vs id)\n- Missing playerId save\n- Uninitialized remote players\n- Protocol inconsistency\n\nUse when: Before finalizing code, or when debugging.",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "code": {
+        "type": "string",
+        "description": "The multiplayer code to check"
+      }
+    },
+    "required": [
+      "code"
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "prepare_h5_upload",
+  "description": "\n        [H5 Game Upload Workflow - Step 1]\n        Use this tool when user wants to publish/upload/deploy H5 game ('发布', '上传', '部署').\n\n        **PREREQUISITE: An app MUST be selected first.**\n        Before calling this tool, ALWAYS call get_current_app_info to verify an app is selected.\n        If not selected, guide user through:\n        1) Call list_developers_and_apps to show available apps\n        2) Show list to user and ASK them to choose\n        3) Call select_app with user's choice\n        4) Then call this tool\n\n        This tool will:\n        1. Verify the game project directory (must contain index.html)\n        2. Read app info from cache (selected via select_app)\n        3. Return confirmation info for user to review\n\n        After gathering info, use upload_h5_game to upload the game.\n      ",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "gamePath": {
+        "type": "string",
+        "description": "**MUST be a relative path** to the H5 game build output directory.\n\n✅ Correct: \"dist\", \"build\", \"output\", \".\"\n❌ Wrong: \"/workspace/dist\", \"/tmp/build\" (absolute paths not allowed)\n\n**BEHAVIOR:**\n- If user specifies directory, pass that relative path\n- If user doesn't specify, ASK: \"请问游戏构建产物在哪个目录？（如 dist、build）\"\n- If index.html is in project root, pass \".\" or leave empty\n- DO NOT guess - confirm with user if unsure"
+      },
+      "genre": {
+        "type": "string",
+        "description": "If user provides a specific game genre, use it directly.\n                 If user is unsure or doesn't specify, analyze the code files, game mechanics, UI elements, and gameplay features in the project directory to determine the most appropriate game genre.\n                 Available genres keys: rpg, casual, action, strategy, simulation, trivia, arcade, adventure, card, sports, racing, puzzle, educational, music, word, board, and the chinese name of the genre is 角色扮演, 休闲, 动作, 策略, 模拟, 益智, 街机, 冒险, 卡牌, 体育, 竞速, 知识问答, 教育, 音乐, 文字, 桌面和棋类.\n                 When analyzing, consider game rules, player interactions, visual elements, and core gameplay loops.\n                 If still uncertain after analysis, default to 'casual' as fallback."
+      }
+    }
+  }
+}

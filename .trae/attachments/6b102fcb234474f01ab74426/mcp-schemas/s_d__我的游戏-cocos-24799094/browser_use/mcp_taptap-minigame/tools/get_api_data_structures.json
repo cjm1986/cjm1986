@@ -1,0 +1,8 @@
+{
+  "name": "get_api_data_structures",
+  "description": "📊 Get complete API return value structures and event callback data structures. Includes all core APIs (connect, matchRoom, sendCustomMessage, etc) and events (playerEnterRoom, onCustomMessage, etc). Use when implementing API calls to avoid guessing data structures.",
+  "arguments": {
+    "type": "object",
+    "properties": {}
+  }
+}

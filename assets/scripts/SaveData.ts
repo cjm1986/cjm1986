@@ -1,14 +1,18 @@
 ﻿import { sys } from 'cc';
 import * as GD from './GameData';
-import { PERM_UPGRADES, AWAKEN_UPGRADES, awakenSpentTotal, SKINS, sanitizeCardLevels, BOSS_CODEX, CARD_DEFS, SCHOOLS } from './GameData';
+import { SKINS, sanitizeCardLevels, BOSS_CODEX, CARD_DEFS } from './GameData';
 import { SKILL_DEFS, getSkillDef, skillUpgradePrice } from './Skills';
 import {
     ACCOUNT_LEVEL_MAX, ACCOUNT_STAT_DEFS, AccountStatKey,
     accountLevelCost, accountStatCost, getAccountStatDef,
 } from './AccountGrowth';
-import { PET_DEFS, PET_MAX_LV, PET_UNLOCK_COST } from './Pets';
+import { PET_DEFS, PET_MAX_LV, normalizePetSlots } from './Pets';
 import { MatrixKind, MATRIX_DEFS, matrixUpgradeCost, matrixStatDef } from './MatrixGrowth';
-import { IDLE_CAP_MS, IDLE_EFFICIENCY, IdleRates, IdleReward } from './IdleGrowth';
+import {
+    IDLE_CAP_MS, IDLE_EFFICIENCY, IdleRates, IdleReward,
+    WAVE_CHEST_SOUL_RATIO, WAVE_CHEST_SOUL_MIN, WAVE_CHEST_SOUL_MAX,
+    WAVE_CHEST_SOUL_EXPECTED_PER_CLEAR,
+} from './IdleGrowth';
 import { getShopItem, shopItemPrice, SHOP_ITEMS, SHOP_REFRESH_COST, ShopItemDef, ShopCategory } from './Shop';
 
 const SAVE_KEY = 'suilianzhe_cocos_save_v1';
@@ -64,10 +68,6 @@ export interface RunSnapshot {
     xp: number;
     bricks: number;
     credited: number;
-    /** 本局尚未消费的局内金币；与永久军资完全分开 */
-    runCoins?: number;
-    /** 按实际存活时间累计的金币零头，避免逐帧取整丢失产量 */
-    runCoinFraction?: number;
     settled?: boolean; // 该局是否已在死亡时结算过（旧快照无此字段，按未结算处理）
     // 局内卡等级与待选次数：续战必须原样恢复，否则已选卡会丢失
     cards?: Record<string, number>;
@@ -76,8 +76,6 @@ export interface RunSnapshot {
     items?: Record<string, number>;
     itemOrder?: string[];
     itemPicks?: number;
-    // 本局倾向流派：决定三选一里 2 张同流派的抽取方向
-    focus?: string;
     // 续战保留当前倍速（1/2/3）；旧档无此字段按 ×1
     speed?: number;
     // ===== 成就判定所需的本局事实：跨续战保留，结算时统一判定 =====
@@ -88,10 +86,9 @@ export interface RunSnapshot {
     lowHpBossKill?: boolean;    // 是否在残血 1% 时反杀 BOSS
     timeCredited?: number;      // 已计入累计游玩时长的秒数，避免续战重复计时
     // ===== 本局经济/击杀计数：续战必须原样恢复，否则结算军资与本局统计会缩水 =====
-    energyTotal?: number;       // 本局累计能量
     specialKills?: number;      // 特殊怪击杀
     eliteKills?: number;        // 精英/BOSS 击杀
-    rageKills?: number;         // 狂暴期击杀
+    rageKills?: number;         // 战意期击杀
     waveChests?: number[];      // 本局已领取的每 10 波宝箱节点
 }
 
@@ -111,6 +108,11 @@ export interface StageAttempt {
     free: boolean;
 }
 
+export interface DungeonAttempt {
+    id: string;
+    dungeonId: number;
+}
+
 export interface SaveState {
     totalGold: number;
     /** 体力：用于进入战斗 */
@@ -125,17 +127,11 @@ export interface SaveState {
     totalKills: number;
     ragedOnce: boolean;
     topRuns: TopRun[];
-    upgrades: Record<string, number>;
     skins: { unlocked: string[]; selected: string };
     sfxOn: boolean;
     musicOn: boolean;
     sfxVol: number;
     musicVol: number;
-    // 自动释放：大招/狂暴各自独立开关；只有在广告解锁有效期内才生效
-    autoUlt: boolean;
-    autoRage: boolean;
-    // 自动释放广告解锁到期时间戳（毫秒）；0 或已过期=未解锁，到期自动回到手动
-    autoCastUnlockUntil: number;
     nickname: string;
     // 微信档案只能由微信授权接口更新，不支持本地自定义。
     nicknameSource: NicknameSource;
@@ -145,34 +141,45 @@ export interface SaveState {
     // 固定关卡进度与唯一未结尝试；关卡不进入普通局榜单，也不使用续战快照
     stageProgress: Record<string, StageProgressEntry>;
     stageAttempt: StageAttempt | null;
-    // 实际投入记录：升级时按当时真实扣除值累加，重置时全额退还（不按公式反推）
-    spentUpgrades: Record<string, number>;
+    // 日常副本独立进度；claimed 字段沿用旧名，现存含义为当日已消耗的挑战次数
+    dungeonProgress: Record<string, StageProgressEntry>;
+    dungeonAttempt: DungeonAttempt | null;
+    dungeonDailyDate: string;
+    dungeonDailyClaimed: Record<string, number>;
+    // 2 = 每日入场次数口径；旧档的 0/1 是通关领奖次数，首次读取需重置
+    dungeonDailyVersion: number;
     // 技能等级与实际军资投入；具体技能由 Skills.ts 配置，旧档缺字段按空表处理
     skillLevels: Record<string, number>;
     skillSpent: Record<string, number>;
+    // 各技能自己的同名道具/技能本体；升级只允许消耗对应 key 的数量。
+    skillCopies: Record<string, number>;
     // 账号等级与六项基础特训；等级只展示称号，属性等级提供永久加成
     accountLevel: number;
     accountStats: Record<AccountStatKey, number>;
     accountStatSpent: Record<string, number>;
-    // 皮肤碎片：大招/狂暴矩阵升级与皮肤解锁共用；旧蓝红碎片已合并
+    // 成长页关卡奖励直接发放的固定攻击/生命，独立于六项特训等级。
+    growthAttackBonus: number;
+    growthHpBonus: number;
+    // 战魂：圣剑/战意矩阵升级与皮肤解锁共用；旧蓝红碎片已合并
     skinFragments: number;
     matrixLevels: Record<MatrixKind, Record<string, number>>;
     // 挂机累计起点与不足 1 的收益零头；0 表示尚未初始化
     idleStartedAt: number;
     idleGoldRemainder: number;
     idleTreasureRemainder: number;
-    // 每日签到：日期键 YYYY-MM-DD；普通、广告、分享奖励分别记录
-    dailySignDate: string;
-    dailyNormalClaimed: boolean;
-    dailyAdClaimed: boolean;
-    dailyShareClaimed: boolean;
+    idleSoulRemainder: number;
+    // 签到旧计时字段保留用于 v2 及更早存档迁移；v3 起按自然月、自然日判断。
+    dailySignStartAt: number;
+    dailySignDayIndex: number;
+    // v3 起保存 YYYYMMDD 领取日期；旧版保存从 dailySignStartAt 起算的绝对日。
+    dailySignClaimedDays: number[];
+    // 0/1 为旧 epoch 日编号，2 为绝对签到日，3 为自然月日期键。
+    dailySignVersion: number;
     adSkipCards: number;
-    // 通用技能/宠物碎片；宠物等级 0=未解锁，1 起为已拥有等级
-    skillFragments: number;
-    petFragments: number;
     petLevels: Record<string, number>;
-    // 装配槽：每个槽存一个 key（宠物 key / 特训 key / 局内卡 key），null 表示空槽。
-    // 长度固定 5；只影响图鉴 UI 展示，战斗逻辑后续接入。
+    // 同名宠物转化的升星材料；key 与 PET_DEFS 一致
+    petCopies: Record<string, number>;
+    // 宠物为 4 个自由上阵槽；技能槽仍为 5 个。null 表示空槽。
     petSlots: (string | null)[];
     skillSlots: (string | null)[];
     // 免费抽奖：每 2 小时恢复 1 次，最多 5 次；0 表示已满或尚未开始计时
@@ -181,23 +188,19 @@ export interface SaveState {
     // 财宝商店：日期键 YYYY-MM-DD；记录当日每个商品已购次数，跨天清零
     shopDate: string;
     shopPurchases: Record<string, number>;
-    // 流派图鉴：每张局内卡的历史最高等级，结算时写入
+    // 技能图鉴：每张局内卡的历史最高等级，结算时写入
     cardsBest: Record<string, number>;
-    // 本命卡（卡 id）；空串表示未设置。仅在已获得且有「卡池扩容」时提升上限
-    mainCard: string;
     // BOSS 图鉴：key=tier_eliteKey；first 表示首杀军资已发放，kills 为累计击杀
     bossCodex: Record<string, { kills: number; first: boolean }>;
-    // ===== 成就系统 =====
-    // 达成状态：key=成就 key，只升不降；旧档缺字段按未达成读
-    achvState: Record<string, boolean>;
-    // 可用成就点：达成自动入账，兑换时扣减
-    achvPoints: number;
-    // 兑换页已拥有条目（key=兑换条目 key），只升不降
+    // ===== 主线通关奖励 =====
+    // v2 起按关卡记录领取状态；旧成就统计与档位序号不再使用。
+    achvVersion: number;
+    // key=stage_<关卡号>，value=true 表示该关奖励已领取。
+    achvClaimed: Record<string, boolean>;
+    // 旧成就兑换权益仅保留「开局多一张卡」，供 Battle 读取。
     achvOwned: Record<string, boolean>;
-    // 累计游玩秒数：结算按增量入账，用于「累计游玩 10 小时」
+    // 旧版游玩时间字段保留给历史存档结构。
     playSeconds: number;
-    // 历史成型过的流派 key：只增不减，用于「五流派都成型过一次」
-    schoolsFormed: string[];
     // ===== 隐私与榜单授权 =====
     // unknown=首次启动尚未选择；agreed=同意云端榜单；local=仅本地游玩
     privacyConsent: 'unknown' | 'agreed' | 'local';
@@ -464,6 +467,7 @@ export function restoreSaveHistory(index: number): boolean {
     if (!applySaveData(d)) return false;
     allowPersist = true;
     recoverStageAttempt();
+    recoverDungeonAttempt();
     persist();
     nicknameRepaired = false;
     return true;
@@ -523,50 +527,6 @@ function normalizeLegacy(d: any): any {
     return o;
 }
 
-function defaultUpgrades(): Record<string, number> {
-    const u: Record<string, number> = {};
-    for (const it of PERM_UPGRADES) u[it.key] = 0;
-    return u;
-}
-
-// ===== 觉醒页移除：旧投入一次性 1:1 返军资 =====
-// 标记独立存 localStorage，而不是存进存档对象：历史回退/多档切换不会重复发放。
-// 返点后不再保留 awaken 字段，旧档里的 awaken* 只在这里读一次。
-const AWAKEN_REFUND_KEY = 'suilianzhe_awaken_refund_v1';
-let awakenRefundPaid: boolean | null = null;
-// 本次读档刚发生返点：主键档也需要立即落盘，避免返点只存在内存里
-let awakenRefundDirty = false;
-function refundAwakenOnce(raw: any): number {
-    if (!raw || typeof raw !== 'object') return 0;
-    if (awakenRefundPaid === null) awakenRefundPaid = readRaw(AWAKEN_REFUND_KEY) === '1';
-    if (awakenRefundPaid) return 0;
-    let total = 0;
-    for (const u of AWAKEN_UPGRADES) {
-        const v = Number(raw[u.key]);
-        const lv = isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
-        total += awakenSpentTotal(lv);
-    }
-    if (total > 0) {
-        awakenRefundPaid = true;
-        awakenRefundDirty = true;
-        writeRaw(AWAKEN_REFUND_KEY, '1');
-    }
-    return total;
-}
-
-// 天赋等级读档校正：旧档可能超过新的 100 级上限，统一截断，避免出现 Lv.150 / 100
-function sanitizeUpgrades(raw: any): Record<string, number> {
-    const u = defaultUpgrades();
-    if (raw && typeof raw === 'object') {
-        for (const it of PERM_UPGRADES) {
-            const v = Number(raw[it.key]);
-            u[it.key] = isFinite(v) ? Math.max(0, Math.min(it.maxLv, Math.floor(v))) : 0;
-        }
-    }
-    return u;
-}
-
-// 技能等级只接受当前配置中的 key，并按各项 maxLv 截断；未配置技能不保留脏等级。
 function sanitizeSkillLevels(raw: any): Record<string, number> {
     const out: Record<string, number> = {};
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
@@ -607,6 +567,26 @@ function sanitizePetLevels(raw: any): Record<string, number> {
     return out;
 }
 
+function sanitizePetCopies(raw: any): Record<string, number> {
+    const out: Record<string, number> = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const pet of PET_DEFS) {
+        const count = nonNegativeInt(raw[pet.key]);
+        if (count > 0) out[pet.key] = count;
+    }
+    return out;
+}
+
+function sanitizeSkillCopies(raw: any): Record<string, number> {
+    const out: Record<string, number> = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const skill of SKILL_DEFS) {
+        const count = nonNegativeInt(raw[skill.key]);
+        if (count > 0) out[skill.key] = count;
+    }
+    return out;
+}
+
 function sanitizeSlots(raw: any, validKeys: string[]): (string | null)[] {
     const out: (string | null)[] = [null, null, null, null, null];
     if (!Array.isArray(raw)) return out;
@@ -619,9 +599,8 @@ function sanitizeSlots(raw: any, validKeys: string[]): (string | null)[] {
 
 function allPetKeys(): string[] { return PET_DEFS.map(p => p.key); }
 function allSkillKeys(): string[] {
-    const stats: string[] = ACCOUNT_STAT_DEFS.map(d => d.key);
-    const battles: string[] = GD.CARD_DEFS.map(d => d.key);
-    return stats.concat(battles);
+    // 技能精通与局内卡共用五个装配槽；基础特训本身不占槽。
+    return SKILL_DEFS.map(d => d.key).concat(GD.CARD_DEFS.map(d => d.key));
 }
 
 function sanitizeAccountLevel(raw: any): number {
@@ -674,16 +653,19 @@ function sanitizeMatrixLevels(raw: any): Record<MatrixKind, Record<string, numbe
 }
 
 function sanitizeCards(raw: any): Record<string, number> {
-    return sanitizeCardLevels(raw);
+    const out = sanitizeCardLevels(raw);
+    // cardsBest 同时承载技能页图鉴；已下架旧卡只保留历史等级，不进入卡池与图鉴。
+    if (!raw || typeof raw !== 'object') return out;
+    for (const def of GD.ARCHIVED_CARD_DEFS) {
+        const value = Number(raw[def.key]);
+        if (!isFinite(value)) continue;
+        const lv = Math.max(0, Math.min(def.maxLv, Math.floor(value)));
+        if (lv > 0) out[def.key] = lv;
+    }
+    return out;
 }
 
-// 本命卡：只接受现存卡 id，旧档缺失/脏数据视为未设置
-function sanitizeMainCard(raw: any): string {
-    if (typeof raw !== 'string') return '';
-    return CARD_DEFS.some(c => c.key === raw) ? raw : '';
-}
-
-// 天赋卡池扩容已移除：续战快照也按局内卡原上限清洗。
+// 续战快照按局内卡原上限清洗。
 function runCardMax(key: string): number {
     const def = CARD_DEFS.find(c => c.key === key);
     return def ? def.maxLv : 0;
@@ -727,8 +709,6 @@ function sanitizeRun(raw: any): RunSnapshot | null {
         xp: Math.max(0, Number(raw.xp) || 0),
         bricks: Math.max(0, Number(raw.bricks) || 0),
         credited: Math.max(0, Number(raw.credited) || 0),
-        runCoins: Math.max(0, Math.floor(Number(raw.runCoins) || 0)),
-        runCoinFraction: Math.max(0, Math.min(0.999999, Number(raw.runCoinFraction) || 0)),
         settled: raw.settled === true,
         // 旧快照没有卡字段时保持 undefined，恢复时才能走开局折算
         cards: raw.cards && typeof raw.cards === 'object'
@@ -737,7 +717,6 @@ function sanitizeRun(raw: any): RunSnapshot | null {
         items: items.levels,
         itemOrder: items.order,
         itemPicks: Math.max(0, Math.min(20, Math.floor(Number(raw.itemPicks) || 0))),
-        focus: typeof raw.focus === 'string' ? raw.focus : undefined,
         speed: normSpeed(raw.speed),
         // 成就判定事实：旧快照缺字段按 0 / false 处理，不误判
         chestsOpened: Math.max(0, Math.floor(Number(raw.chestsOpened) || 0)),
@@ -746,7 +725,6 @@ function sanitizeRun(raw: any): RunSnapshot | null {
         adReviveBossKill: raw.adReviveBossKill === true,
         lowHpBossKill: raw.lowHpBossKill === true,
         timeCredited: Math.max(0, Math.floor(Number(raw.timeCredited) || 0)),
-        energyTotal: Math.max(0, Math.floor(Number(raw.energyTotal) || 0)),
         specialKills: Math.max(0, Math.floor(Number(raw.specialKills) || 0)),
         eliteKills: Math.max(0, Math.floor(Number(raw.eliteKills) || 0)),
         rageKills: Math.max(0, Math.floor(Number(raw.rageKills) || 0)),
@@ -806,6 +784,36 @@ function sanitizeStageAttempt(raw: any): StageAttempt | null {
     };
 }
 
+function sanitizeDungeonProgress(raw: any): Record<string, StageProgressEntry> {
+    const out: Record<string, StageProgressEntry> = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const def of GD.DUNGEON_DEFS) {
+        const entry = raw[String(def.id)];
+        if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+            out[String(def.id)] = sanitizeStageProgressEntry(entry, def.waves.length);
+        }
+    }
+    return out;
+}
+
+function sanitizeDungeonAttempt(raw: any): DungeonAttempt | null {
+    if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id) return null;
+    const dungeonId = Number(raw.dungeonId);
+    const def = GD.getDungeonDef(dungeonId);
+    if (!def || !GD.isDungeonKindEnabled(def.kind)) return null;
+    return { id: raw.id, dungeonId };
+}
+
+function sanitizeDungeonDailyClaimed(raw: any): Record<string, number> {
+    const out: Record<string, number> = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const kind of GD.DUNGEON_KIND_ORDER) {
+        out[kind] = Math.max(0, Math.min(GD.DUNGEON_DAILY_ATTEMPT_LIMIT,
+            nonNegativeInt(raw[kind])));
+    }
+    return out;
+}
+
 // 旧档选优不丢主键关卡进度：通关取并集，次数取较高值，最佳时间取较短值
 function mergeStageProgress(baseRaw: any, ownRaw: any): Record<string, StageProgressEntry> {
     const out = sanitizeStageProgress(baseRaw);
@@ -827,19 +835,6 @@ function mergeStageProgress(baseRaw: any, ownRaw: any): Record<string, StageProg
         }, GD.getStageDef(Number(key))?.waves.length || 100);
     }
     return out;
-}
-
-// 音量范围 0.1 ~ 1.0，缺省按满音量处理（保持改造前的听感）
-// 实际投入记录：只接受有限正数并取整；缺字段按 0（旧档未记录过实际扣除）
-function sanitizeSpent(raw: any): Record<string, number> {
-    const o: Record<string, number> = {};
-    if (raw && typeof raw === 'object') {
-        for (const k of Object.keys(raw)) {
-            const v = Number(raw[k]);
-            if (isFinite(v) && v > 0) o[k] = Math.floor(v);
-        }
-    }
-    return o;
 }
 
 // BOSS 图鉴只接受当前收录的 key；旧档缺失/脏数据一律按空表或 0 处理
@@ -870,17 +865,6 @@ function sanitizeBoolMap(raw: any): Record<string, boolean> {
         if (raw[key] === true) o[key] = true;
     }
     return o;
-}
-
-// 历史成型流派：只接受当前五流派 key，去重且只增不减
-function sanitizeSchools(raw: any): string[] {
-    if (!Array.isArray(raw)) return [];
-    const valid = new Set<string>(SCHOOLS.map(s => s.key));
-    const out: string[] = [];
-    for (const v of raw) {
-        if (typeof v === 'string' && valid.has(v) && out.indexOf(v) < 0) out.push(v);
-    }
-    return out;
 }
 
 function clampVol(v: any): number {
@@ -923,7 +907,7 @@ export function recordTopRun(record: RunRecord): void {
     save.topRuns = pruneTopRuns(list);
 }
 
-// 流派图鉴：把本局卡等级并入历史最高（只升不降），由结算调用
+// 技能图鉴：把本局卡等级并入历史最高（只升不降），由结算调用
 export function recordCardsBest(cards: Record<string, number> | undefined): void {
     if (!cards) return;
     const clean = sanitizeCardLevels(cards);
@@ -934,11 +918,18 @@ export function recordCardsBest(cards: Record<string, number> | undefined): void
 
 export const STAMINA_MAX = 100;
 export const STAMINA_COST_PER_RUN = 5;
+// 临时测试：始终保持满体力；正式调整体力节奏时改为 false 即可恢复原有消耗/恢复
+const TEST_INFINITE_STAMINA = true;
 export const STAMINA_RECOVER_MS = 6 * 60 * 1000;
 export const TREASURE_FIRST_CLEAR = 20;
 export const TREASURE_REPEAT_CLEAR = 5;
 
 export function recoverStamina(now = Date.now()): boolean {
+    if (TEST_INFINITE_STAMINA && save.stamina < STAMINA_MAX) {
+        save.stamina = STAMINA_MAX;
+        save.staminaRecoverAt = 0;
+        return true;
+    }
     if (save.stamina >= STAMINA_MAX) {
         const changed = save.staminaRecoverAt !== 0;
         save.stamina = STAMINA_MAX;
@@ -963,13 +954,18 @@ export function staminaRecoverRemainSec(now = Date.now()): number {
 }
 
 /** 新战斗开局扣体力；续玩不调用。调用方必须先检查返回值。 */
-export function spendStaminaForRun(now = Date.now()): boolean {
+export function spendStaminaAmount(amount: number, now = Date.now()): boolean {
     recoverStamina(now);
-    if (save.stamina < STAMINA_COST_PER_RUN) return false;
-    save.stamina -= STAMINA_COST_PER_RUN;
-    if (!save.staminaRecoverAt) save.staminaRecoverAt = now + STAMINA_RECOVER_MS;
+    const cost = Math.max(0, Math.floor(amount));
+    if (save.stamina < cost) return false;
+    save.stamina -= cost;
+    if (cost > 0 && !save.staminaRecoverAt) save.staminaRecoverAt = now + STAMINA_RECOVER_MS;
     persist();
     return true;
+}
+
+export function spendStaminaForRun(now = Date.now()): boolean {
+    return spendStaminaAmount(STAMINA_COST_PER_RUN, now);
 }
 
 export function treasureRewardForStage(firstClear: boolean): number {
@@ -987,15 +983,11 @@ export const save: SaveState = {
     totalKills: 0,
     ragedOnce: false,
     topRuns: [],
-    upgrades: defaultUpgrades(),
     skins: { unlocked: ['default'], selected: 'default' },
     sfxOn: true,
     musicOn: true,
     sfxVol: 1,
     musicVol: 0.4,
-    autoUlt: false,
-    autoRage: false,
-    autoCastUnlockUntil: 0,
     nickname: '',
     nicknameSource: 'default',
     wxAvatarUrl: '',
@@ -1003,39 +995,44 @@ export const save: SaveState = {
     run: null,
     stageProgress: {},
     stageAttempt: null,
-    spentUpgrades: {},
+    dungeonProgress: {},
+    dungeonAttempt: null,
+    dungeonDailyDate: '',
+    dungeonDailyClaimed: {},
+    dungeonDailyVersion: 2,
     skillLevels: {},
     skillSpent: {},
+    skillCopies: {},
     accountLevel: 1,
     accountStats: defaultAccountStats(),
     accountStatSpent: {},
+    growthAttackBonus: 0,
+    growthHpBonus: 0,
     skinFragments: 0,
     matrixLevels: defaultMatrixLevels(),
     idleStartedAt: 0,
     idleGoldRemainder: 0,
     idleTreasureRemainder: 0,
-    dailySignDate: '',
-    dailyNormalClaimed: false,
-    dailyAdClaimed: false,
-    dailyShareClaimed: false,
+    idleSoulRemainder: 0,
+    dailySignStartAt: 0,
+    dailySignDayIndex: 0,
+    dailySignClaimedDays: [],
+    dailySignVersion: 3,
     adSkipCards: 0,
-    skillFragments: 0,
-    petFragments: 0,
     petLevels: {},
-    petSlots: [null, null, null, null, null],
+    petCopies: {},
+    petSlots: [null, null, null, null],
     skillSlots: [null, null, null, null, null],
     gachaFreeCharges: 5,
     gachaFreeRecoverAt: 0,
     shopDate: '',
     shopPurchases: {},
     cardsBest: {},
-    mainCard: '',
     bossCodex: {},
-    achvState: {},
-    achvPoints: 0,
+    achvVersion: 2,
+    achvClaimed: {},
     achvOwned: {},
     playSeconds: 0,
-    schoolsFormed: [],
     privacyConsent: 'unknown',
     leaderboardAnonymous: false,
     leaderboardOptOut: false,
@@ -1047,11 +1044,43 @@ export type SkillUpgradeResult = {
     ok: boolean;
     key: string;
     level: number;
+    /** 本次消耗的同名技能道具数量 */
     cost: number;
     reason?: SkillUpgradeFailure;
-    /** 军资不足时的差额；其他失败为 0 */
+    /** 同名技能道具不足时的差额；其他失败为 0 */
     shortage: number;
 };
+
+export function getSkillCopies(key: string): number {
+    if (!getSkillDef(key)) return 0;
+    return Math.max(0, Math.floor(Number(save.skillCopies?.[key]) || 0));
+}
+
+export function getTotalSkillCopies(): number {
+    return SKILL_DEFS.reduce((sum, def) => sum + getSkillCopies(def.key), 0);
+}
+
+// 发放某个技能自己的同名道具；返回实际入库数量。
+export function grantSkillCopies(key: string, amount: number): number {
+    if (!getSkillDef(key)) return 0;
+    const count = Math.max(0, Math.floor(Number(amount) || 0));
+    if (count <= 0) return 0;
+    if (!save.skillCopies) save.skillCopies = {};
+    save.skillCopies[key] = getSkillCopies(key) + count;
+    return count;
+}
+
+// 副本/奖励未指定技能时，从尚未满级的技能中随机发一种同名道具。
+export function grantRandomSkillCopies(amount: number): { key: string; name: string; amount: number } | null {
+    const count = Math.max(0, Math.floor(Number(amount) || 0));
+    if (count <= 0) return null;
+    const pool = SKILL_DEFS.filter(def => getSkillLevel(def.key) < def.maxLv);
+    const candidates = pool.length > 0 ? pool : SKILL_DEFS;
+    if (candidates.length === 0) return null;
+    const def = candidates[Math.floor(Math.random() * candidates.length)];
+    grantSkillCopies(def.key, count);
+    return { key: def.key, name: def.name, amount: count };
+}
 
 export function getSkillLevel(key: string): number {
     const def = getSkillDef(key);
@@ -1067,7 +1096,7 @@ export function getSkillUpgradeCost(key: string): number | null {
     return lv >= def.maxLv ? null : skillUpgradePrice(def, lv);
 }
 
-// 技能升级的唯一事务入口：校验通过后才扣费、升级并落盘。
+// 技能研习的唯一事务入口：只消耗该技能自己的同名道具，不消耗军资或其他技能材料。
 export function upgradeSkill(key: string): SkillUpgradeResult {
     const def = getSkillDef(key);
     const lv = getSkillLevel(key);
@@ -1081,14 +1110,15 @@ export function upgradeSkill(key: string): SkillUpgradeResult {
     if (!isFinite(cost) || cost < 0) {
         return { ok: false, key, level: lv, cost: 0, reason: 'invalid', shortage: 0 };
     }
-    if (save.totalGold < cost) {
+    const copies = getSkillCopies(key);
+    if (copies < cost) {
         return {
             ok: false, key, level: lv, cost, reason: 'poor',
-            shortage: Math.max(0, cost - save.totalGold),
+            shortage: Math.max(0, cost - copies),
         };
     }
 
-    save.totalGold -= cost;
+    save.skillCopies[key] = copies - cost;
     save.skillLevels[key] = lv + 1;
     save.skillSpent[key] = Math.max(0, Math.floor(save.skillSpent[key] || 0)) + cost;
     persist();
@@ -1152,30 +1182,51 @@ export function upgradeAccountStat(key: AccountStatKey): AccountUpgradeResult {
     return { ok: true, level: lv + 1, cost, shortage: 0 };
 }
 
+// 当前阶段所有宠物与技能默认解锁（至少 1 级）；后续运营需要时再调整此处。
+export function unlockAllPetsAndSkills(): void {
+    if (!save.petLevels) save.petLevels = {};
+    if (!save.skillLevels) save.skillLevels = {};
+    for (const pet of PET_DEFS) {
+        if ((Math.floor(Number(save.petLevels[pet.key]) || 0)) < 1) save.petLevels[pet.key] = 1;
+    }
+    for (const def of SKILL_DEFS) {
+        if ((Math.floor(Number(save.skillLevels[def.key]) || 0)) < 1) save.skillLevels[def.key] = 1;
+    }
+}
+
 export function getPetLevel(key: string): number {
     if (!PET_DEFS.some(pet => pet.key === key)) return 0;
     const lv = Math.floor(Number(save.petLevels[key]) || 0);
     return Math.max(0, Math.min(PET_MAX_LV, lv));
 }
 
-// 0 级是首次解锁；已解锁后按当前等级计算下一次升级费用。
+export function getPetCopies(key: string): number {
+    if (!PET_DEFS.some(pet => pet.key === key)) return 0;
+    return Math.max(0, Math.floor(Number(save.petCopies[key]) || 0));
+}
+
+// 已解锁宠物升星只消耗同名宠物；0 级宠物由首次副本掉落直接解锁。
 export function getPetUpgradeCost(key: string): number | null {
     if (!PET_DEFS.some(pet => pet.key === key)) return null;
     const lv = getPetLevel(key);
-    if (lv >= PET_MAX_LV) return null;
-    return lv === 0 ? PET_UNLOCK_COST : 10 + lv * 4;
+    if (lv <= 0 || lv >= PET_MAX_LV) return null;
+    return 1 + Math.floor((lv - 1) / 4);
 }
 
 export function upgradePet(key: string): AccountUpgradeResult {
     const lv = getPetLevel(key);
     const cost = getPetUpgradeCost(key);
+    if (lv <= 0) {
+        return { ok: false, level: 0, cost: 0, reason: 'invalid', shortage: 0 };
+    }
     if (cost === null) {
-        return { ok: false, level: lv, cost: 0, reason: lv >= PET_MAX_LV ? 'max' : 'invalid', shortage: 0 };
+        return { ok: false, level: lv, cost: 0, reason: 'max', shortage: 0 };
     }
-    if (save.petFragments < cost) {
-        return { ok: false, level: lv, cost, reason: 'poor', shortage: cost - save.petFragments };
+    const copies = getPetCopies(key);
+    if (copies < cost) {
+        return { ok: false, level: lv, cost, reason: 'poor', shortage: cost - copies };
     }
-    save.petFragments -= cost;
+    save.petCopies[key] = copies - cost;
     save.petLevels[key] = lv + 1;
     persist();
     return { ok: true, level: lv + 1, cost, shortage: 0 };
@@ -1183,9 +1234,10 @@ export function upgradePet(key: string): AccountUpgradeResult {
 
 export const GACHA_SINGLE_COST = 10;
 export const GACHA_TEN_COST = 90;
-export const GACHA_FRAGMENTS_PER_DRAW = 5;
 export const GACHA_FREE_MAX = 5;
 export const GACHA_FREE_RECOVER_MS = 2 * 60 * 60 * 1000;
+// 奖池全部满级后，每次抽取按等值战魂补偿。
+export const GACHA_FALLBACK_FRAGMENTS = 5;
 
 export interface GachaFreeStatus {
     charges: number;
@@ -1228,6 +1280,17 @@ export function getGachaFreeStatus(now = Date.now()): GachaFreeStatus {
     };
 }
 
+export type GachaRewardKind = 'pet' | 'skill' | 'fragment';
+
+export interface GachaRewardItem {
+    kind: GachaRewardKind;
+    key: string;
+    name: string;
+    /** 实际获得数量；宠物首次解锁时 amount=1 且 unlocked=true */
+    amount: number;
+    unlocked: boolean;
+}
+
 export interface GachaDrawResult {
     ok: boolean;
     reason?: 'invalid' | 'poor' | 'cooldown';
@@ -1236,28 +1299,62 @@ export interface GachaDrawResult {
     shortage: number;
     remainSec?: number;
     free: boolean;
-    skillFragments: number;
-    petFragments: number;
-}
-
-function grantGachaFragments(draws: number): { skillFragments: number; petFragments: number } {
-    let skillFragments = 0;
-    let petFragments = 0;
-    for (let i = 0; i < draws; i++) {
-        if (Math.random() < 0.5) skillFragments += GACHA_FRAGMENTS_PER_DRAW;
-        else petFragments += GACHA_FRAGMENTS_PER_DRAW;
-    }
-    save.skillFragments += skillFragments;
-    save.petFragments += petFragments;
-    return { skillFragments, petFragments };
+    rewards: GachaRewardItem[];
 }
 
 function failedGacha(reason: 'invalid' | 'poor' | 'cooldown', draws: number, cost: number,
     free: boolean, shortage = 0, remainSec?: number): GachaDrawResult {
     return {
-        ok: false, reason, draws, cost, shortage, remainSec, free,
-        skillFragments: 0, petFragments: 0,
+        ok: false, reason, draws, cost, shortage, remainSec, free, rewards: [],
     };
+}
+
+// 单次抽取：50% 宠物 / 50% 技能；宠物优先补齐未解锁，其次随机已解锁未满星；
+// 对应池全部满级时改为发放战魂，保证每次抽取都有实际收益。
+function rollSingleGachaReward(): GachaRewardItem {
+    const skillPool = SKILL_DEFS.filter(def => getSkillLevel(def.key) < def.maxLv);
+    const lockedPets = PET_DEFS.filter(pet => getPetLevel(pet.key) <= 0);
+    const starPets = PET_DEFS.filter(pet => {
+        const lv = getPetLevel(pet.key);
+        return lv > 0 && lv < PET_MAX_LV;
+    });
+    const petPool = lockedPets.length > 0 ? lockedPets : starPets;
+    const pickPet = petPool.length > 0 && (skillPool.length === 0 || Math.random() < 0.5);
+    if (pickPet) {
+        const pet = petPool[Math.floor(Math.random() * petPool.length)];
+        if (getPetLevel(pet.key) <= 0) {
+            save.petLevels[pet.key] = 1;
+            return { kind: 'pet', key: pet.key, name: pet.name, amount: 1, unlocked: true };
+        }
+        if (!save.petCopies) save.petCopies = {};
+        save.petCopies[pet.key] = getPetCopies(pet.key) + 1;
+        return { kind: 'pet', key: pet.key, name: pet.name, amount: 1, unlocked: false };
+    }
+    if (skillPool.length > 0) {
+        const def = skillPool[Math.floor(Math.random() * skillPool.length)];
+        if (!save.skillCopies) save.skillCopies = {};
+        save.skillCopies[def.key] = getSkillCopies(def.key) + 1;
+        return { kind: 'skill', key: def.key, name: def.name, amount: 1, unlocked: false };
+    }
+    save.skinFragments += GACHA_FALLBACK_FRAGMENTS;
+    return {
+        kind: 'fragment', key: 'skinFragments', name: '战魂',
+        amount: GACHA_FALLBACK_FRAGMENTS, unlocked: false,
+    };
+}
+
+function mergeGachaRewards(items: GachaRewardItem[]): GachaRewardItem[] {
+    const out: GachaRewardItem[] = [];
+    for (const item of items) {
+        const found = out.find(r => r.kind === item.kind && r.key === item.key);
+        if (found) {
+            found.amount += item.amount;
+            found.unlocked = found.unlocked || item.unlocked;
+        } else {
+            out.push({ ...item });
+        }
+    }
+    return out;
 }
 
 // 财宝抽取只扣财宝；免费抽取只扣次数，两条路径互不影响。
@@ -1280,9 +1377,10 @@ export function drawPetSkillGacha(times: 1 | 10, free = false): GachaDrawResult 
     } else {
         save.treasure -= cost;
     }
-    const rewards = grantGachaFragments(draws);
+    const rolled: GachaRewardItem[] = [];
+    for (let i = 0; i < draws; i++) rolled.push(rollSingleGachaReward());
     persist();
-    return { ok: true, draws, cost, shortage: 0, free, ...rewards };
+    return { ok: true, draws, cost, shortage: 0, free, rewards: mergeGachaRewards(rolled) };
 }
 
 export type MatrixUpgradeResult = AccountUpgradeResult;
@@ -1315,7 +1413,7 @@ export function upgradeMatrixStat(kind: MatrixKind, key: string): MatrixUpgradeR
     return { ok: true, level: lv + 1, cost, shortage: 0 };
 }
 
-// 副本/活动统一发放皮肤碎片；kind 仅保留旧调用签名，不再区分蓝红余额。
+// 副本/活动统一发放战魂；kind 仅保留旧调用签名，不再区分蓝红余额。
 export function addMatrixFragments(_kind: MatrixKind, amount: number): number {
     const n = Math.max(0, Math.floor(amount));
     if (n <= 0) return save.skinFragments;
@@ -1363,12 +1461,13 @@ export function idleRates(): IdleRates {
         if (save.stageProgress[String(def.id)]?.cleared) highest = Math.max(highest, def.id);
     }
     const def = GD.getStageDef(highest);
-    if (!def) return { stageId: 0, goldPerMin: 0, treasurePerMin: 0 };
+    if (!def) return { stageId: 0, goldPerMin: 0, treasurePerMin: 0, soulPerMin: 0 };
     const minutes = Math.max(1, def.durationSec / 60);
     return {
         stageId: def.id,
         goldPerMin: def.repeatGold / minutes * IDLE_EFFICIENCY,
         treasurePerMin: TREASURE_REPEAT_CLEAR / minutes * IDLE_EFFICIENCY,
+        soulPerMin: WAVE_CHEST_SOUL_EXPECTED_PER_CLEAR / minutes * IDLE_EFFICIENCY,
     };
 }
 
@@ -1387,15 +1486,19 @@ function idleRewardAt(now = Date.now()): IdleReward {
     const rates = idleRates();
     const goldRaw = save.idleGoldRemainder + rates.goldPerMin * minutes;
     const treasureRaw = save.idleTreasureRemainder + rates.treasurePerMin * minutes;
+    const soulRaw = save.idleSoulRemainder + rates.soulPerMin * minutes;
     const gold = Math.floor(goldRaw);
     const treasure = Math.floor(treasureRaw);
+    const soul = Math.floor(soulRaw);
     return {
         ms,
         hours: ms / 3600000,
         gold,
         treasure,
+        soul,
         goldRemainder: goldRaw - gold,
         treasureRemainder: treasureRaw - treasure,
+        soulRemainder: soulRaw - soul,
         capped: elapsed >= IDLE_CAP_MS,
     };
 }
@@ -1405,6 +1508,7 @@ export function getIdleStatus(now = Date.now()): IdleStatus {
         save.idleStartedAt = now;
         save.idleGoldRemainder = 0;
         save.idleTreasureRemainder = 0;
+        save.idleSoulRemainder = 0;
         persist();
     }
     const reward = idleRewardAt(now);
@@ -1423,8 +1527,10 @@ export function claimIdleReward(now = Date.now()): IdleReward & { stageId: numbe
     save.totalGold += r.gold;
     save.lifetimeGold += r.gold;
     save.treasure += r.treasure;
+    save.skinFragments += r.soul;
     save.idleGoldRemainder = r.goldRemainder;
     save.idleTreasureRemainder = r.treasureRemainder;
+    save.idleSoulRemainder = r.soulRemainder;
     // 已封顶时，从零头开始新一轮；未封顶时也按本次领取时刻重新计时，避免重复领取同一段时间。
     save.idleStartedAt = now;
     persist();
@@ -1440,13 +1546,14 @@ export type StageWaveChestReward = {
 // 每 10 波宝箱：只给一种奖励，数量随机；由战斗内的本局已领集合防重复。
 export function rollStageWaveChest(wave: number): StageWaveChestReward {
     const roll = Math.random();
-    if (roll < 1 / 3) {
+    if (roll < 1 - WAVE_CHEST_SOUL_RATIO) {
         const amount = 5 + Math.floor(Math.random() * 11);
         save.treasure += amount;
         persist();
         return { wave, kind: 'treasure', amount };
     }
-    const amount = 5 + Math.floor(Math.random() * 16);
+    const amount = WAVE_CHEST_SOUL_MIN
+        + Math.floor(Math.random() * (WAVE_CHEST_SOUL_MAX - WAVE_CHEST_SOUL_MIN + 1));
     save.skinFragments += amount;
     persist();
     return { wave, kind: 'skin', amount };
@@ -1459,62 +1566,185 @@ export function todayKey(now = new Date()): string {
     return `${y}-${m}-${d}`;
 }
 
-function refreshDailySign(now = new Date()): string {
-    const key = todayKey(now);
-    if (save.dailySignDate !== key) {
-        save.dailySignDate = key;
-        save.dailyNormalClaimed = false;
-        save.dailyAdClaimed = false;
-        save.dailyShareClaimed = false;
-        persist();
+// ===== 签到：按本机自然月展示，重点日期发放宠物/技能养成道具 =====
+export const SIGN_DAY_MS = 24 * 60 * 60 * 1000;
+
+export type SignRewardKind = 'treasure' | 'pet' | 'skill';
+
+export interface SignReward {
+    kind: SignRewardKind;
+    amount: number;
+}
+
+// 普通日避开整齐的等差数列；每进入下一周，财宝档位小幅提高。
+export const SIGN_TREASURE = [20, 35, 25, 45, 30, 55, 40];
+export const SIGN_WEEK_TREASURE_STEP = 5;
+
+// 7/21 日发宠物同名升星材料，14/28 日发随机技能的同名研习道具。
+export const SIGN_IMPORTANT_REWARDS: Record<number, SignReward> = {
+    7: { kind: 'pet', amount: 1 },
+    14: { kind: 'skill', amount: 1 },
+    21: { kind: 'pet', amount: 1 },
+    28: { kind: 'skill', amount: 1 },
+};
+
+export function getSignReward(day: number): SignReward {
+    const important = SIGN_IMPORTANT_REWARDS[day];
+    if (important) return { ...important };
+    const safeDay = Math.max(1, Math.floor(day) || 1);
+    const week = Math.floor((safeDay - 1) / 7);
+    const index = (safeDay - 1) % 7;
+    const base = SIGN_TREASURE[index % SIGN_TREASURE.length];
+    return { kind: 'treasure', amount: base + week * SIGN_WEEK_TREASURE_STEP };
+}
+
+// 首次进入时写入旧版计时起点；月签到只在迁移旧记录时使用。
+function ensureSignClock(nowMs = Date.now()): void {
+    const hadStart = Number(save.dailySignStartAt) > 0;
+    if (!hadStart) {
+        save.dailySignStartAt = nowMs;
+        // 保留更早存档已写入的领取编号；全新存档才从“昨天”开始。
+        if (!(save.dailySignDayIndex > 0)) {
+            save.dailySignDayIndex = Math.floor(nowMs / SIGN_DAY_MS) - 1;
+        }
     }
-    return key;
+    if (!Array.isArray(save.dailySignClaimedDays)) save.dailySignClaimedDays = [];
+    let dirty = !hadStart;
+    // 兼容仅存过 epoch 日编号的旧签到：只迁移一次，且只补记当前 UTC 日的领取状态。
+    if (save.dailySignVersion < 2) {
+        const dayAbs = signDayAbs(save.dailySignStartAt, nowMs);
+        const epochDay = Math.floor(nowMs / SIGN_DAY_MS);
+        if (save.dailySignDayIndex >= epochDay
+            && !save.dailySignClaimedDays.includes(dayAbs)) {
+            save.dailySignClaimedDays.push(dayAbs);
+            save.dailySignClaimedDays.sort((a, b) => a - b);
+        }
+        save.dailySignVersion = 2;
+        dirty = true;
+    }
+    if (dirty) persist();
+}
+
+// 旧版绝对签到日：从计时起点开始每 24 小时一天，与自然日无关。
+function signDayAbs(start: number, nowMs: number): number {
+    return Math.max(0, Math.floor((nowMs - start) / SIGN_DAY_MS));
+}
+
+// 月签到使用 YYYYMMDD 作为领取记录键，跨月后旧记录仍保留在存档中。
+function signDateKey(date: Date): number {
+    return date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate();
+}
+
+function daysInSignMonth(year: number, month: number): number {
+    return new Date(year, month, 0).getDate();
+}
+
+// v3 起改为自然月日期键；旧绝对日只在首次读取时转换一次。
+function ensureMonthlySign(nowMs: number): void {
+    ensureSignClock(nowMs);
+    if (save.dailySignVersion >= 3) return;
+    const now = new Date(nowMs);
+    const start = save.dailySignStartAt;
+    const currentAbs = signDayAbs(start, nowMs);
+    const migrated = new Set<number>();
+    for (const dayAbs of save.dailySignClaimedDays) {
+        if (!Number.isFinite(dayAbs) || dayAbs < 0 || dayAbs > currentAbs) continue;
+        // 当前绝对日可能尚未结束；既然已有领取记录，就归入今天，避免更新后重复领取。
+        // 历史日期无法还原具体领取时刻，按该 24 小时区间开始时的自然日归档，仅供月历展示。
+        const date = dayAbs === currentAbs
+            ? now
+            : new Date(start + dayAbs * SIGN_DAY_MS);
+        migrated.add(signDateKey(date));
+    }
+    save.dailySignClaimedDays = Array.from(migrated).sort((a, b) => a - b);
+    save.dailySignVersion = 3;
+    persist();
 }
 
 export interface DailySignStatus {
-    date: string;
-    normalClaimed: boolean;
-    adClaimed: boolean;
-    shareClaimed: boolean;
-    adSkipCards: number;
-    skillFragments: number;
+    year: number;
+    // 1~12
+    month: number;
+    daysInMonth: number;
+    todayDay: number;
+    // 本月已领取的日期（1~31），漏领日期不会被包含。
+    claimedDays: number[];
+    claimedToday: boolean;
+    reward: SignReward;
+    nextInMs: number;
 }
 
-export function getDailySignStatus(): DailySignStatus {
-    const date = refreshDailySign();
+export interface SignClaimResult {
+    ok: boolean;
+    reason?: 'claimed';
+    reward: SignReward;
+    /** 实际发放的宠物/技能名称；满级补偿时说明去向。 */
+    itemName?: string;
+    fragments?: number;
+}
+
+export function getDailySignStatus(nowMs = Date.now()): DailySignStatus {
+    ensureMonthlySign(nowMs);
+    const now = new Date(nowMs);
+    const year = now.getFullYear();
+    const month = now.getMonth() + 1;
+    const todayDay = now.getDate();
+    const daysInMonth = daysInSignMonth(year, month);
+    const monthPrefix = year * 100 + month;
+    const claimedDays = save.dailySignClaimedDays
+        .filter(key => Math.floor(key / 100) === monthPrefix)
+        .map(key => key % 100)
+        .filter(day => day >= 1 && day <= daysInMonth)
+        .sort((a, b) => a - b);
+    const tomorrow = new Date(year, month - 1, todayDay + 1).getTime();
     return {
-        date,
-        normalClaimed: save.dailyNormalClaimed,
-        adClaimed: save.dailyAdClaimed,
-        shareClaimed: save.dailyShareClaimed,
-        adSkipCards: save.adSkipCards,
-        skillFragments: save.skillFragments,
+        year,
+        month,
+        daysInMonth,
+        todayDay,
+        claimedDays,
+        claimedToday: claimedDays.includes(todayDay),
+        reward: getSignReward(todayDay),
+        nextInMs: Math.max(0, tomorrow - nowMs),
     };
 }
 
-export type DailySignRewardKind = 'normal' | 'ad' | 'share';
-
-export function claimDailySign(kind: DailySignRewardKind): { ok: boolean; reason?: 'claimed' } {
-    const date = refreshDailySign();
-    if (kind === 'normal') {
-        if (save.dailyNormalClaimed) return { ok: false, reason: 'claimed' };
-        save.dailyNormalClaimed = true;
-        save.totalGold += 1000;
-        save.lifetimeGold += 1000;
-        save.treasure += 20;
-    } else if (kind === 'ad') {
-        if (save.dailyAdClaimed) return { ok: false, reason: 'claimed' };
-        save.dailyAdClaimed = true;
-        save.adSkipCards += 1;
-        save.skillFragments += 20;
+// 每个自然日只能领一次；重点日的宠物/技能奖励直接进入对应养成材料库存。
+export function claimDailySign(nowMs = Date.now()): SignClaimResult {
+    const status = getDailySignStatus(nowMs);
+    const reward = status.reward;
+    if (status.claimedToday) return { ok: false, reason: 'claimed', reward };
+    ensureSignClock(nowMs);
+    let itemName: string | undefined;
+    let fragments = 0;
+    if (reward.kind === 'treasure') {
+        save.treasure += reward.amount;
+    } else if (reward.kind === 'skill') {
+        const granted = grantRandomSkillCopies(reward.amount);
+        if (granted) itemName = granted.name;
+        else {
+            fragments = reward.amount * GACHA_FALLBACK_FRAGMENTS;
+            save.skinFragments += fragments;
+            itemName = '技能已满级';
+        }
     } else {
-        if (save.dailyShareClaimed) return { ok: false, reason: 'claimed' };
-        save.dailyShareClaimed = true;
-        save.skillFragments += 30;
+        const pool = PET_DEFS.filter(pet => getPetLevel(pet.key) > 0 && getPetLevel(pet.key) < PET_MAX_LV);
+        if (pool.length > 0) {
+            const pet = pool[Math.floor(Math.random() * pool.length)];
+            if (!save.petCopies) save.petCopies = {};
+            save.petCopies[pet.key] = getPetCopies(pet.key) + reward.amount;
+            itemName = pet.name;
+        } else {
+            fragments = reward.amount * GACHA_FALLBACK_FRAGMENTS;
+            save.skinFragments += fragments;
+            itemName = '宠物已满星';
+        }
     }
-    save.dailySignDate = date;
+    save.dailySignClaimedDays.push(signDateKey(new Date(nowMs)));
+    save.dailySignClaimedDays = Array.from(new Set(save.dailySignClaimedDays)).sort((a, b) => a - b);
+    save.dailySignDayIndex = Math.max(save.dailySignDayIndex, Math.floor(nowMs / SIGN_DAY_MS));
     persist();
-    return { ok: true };
+    return { ok: true, reward, itemName, fragments };
 }
 
 // 免广告卡只抵扣已明确接入的激励结算；返回是否实际消耗一张。
@@ -1562,13 +1792,13 @@ export interface ShopStatus {
     items: ShopItemStatus[];
 }
 
-export function getShopStatus(now = new Date(), category: ShopCategory = 'supply'): ShopStatus {
+export function getShopStatus(now = new Date(), _category: ShopCategory = 'supply'): ShopStatus {
     const date = refreshShop(now);
     return {
         date,
         treasure: save.treasure,
         refreshCost: SHOP_REFRESH_COST,
-        items: SHOP_ITEMS.filter(def => !def.retired && (def.category || 'supply') === category).map(def => {
+        items: SHOP_ITEMS.map(def => {
             const purchased = Math.max(0, Math.min(def.dailyLimit,
                 Math.floor(save.shopPurchases[def.key] || 0)));
             const price = shopItemPrice(def);
@@ -1601,7 +1831,7 @@ export function buyShopItem(key: string, nowMs = Date.now()): ShopBuyResult {
     refreshShop(new Date(nowMs));
     if (recoverStamina(nowMs)) persist();
     const def = getShopItem(key);
-    if (!def || def.retired) return { ok: false, reason: 'invalid' };
+    if (!def) return { ok: false, reason: 'invalid' };
     const purchased = Math.max(0, Math.floor(save.shopPurchases[key] || 0));
     if (purchased >= def.dailyLimit) return { ok: false, reason: 'soldout', item: def };
     const price = shopItemPrice(def);
@@ -1620,17 +1850,8 @@ export function buyShopItem(key: string, nowMs = Date.now()): ShopBuyResult {
         save.stamina = Math.min(STAMINA_MAX, save.stamina + def.amount);
         if (save.stamina >= STAMINA_MAX) save.staminaRecoverAt = 0;
         else if (!save.staminaRecoverAt) save.staminaRecoverAt = nowMs + STAMINA_RECOVER_MS;
-    } else if (def.kind === 'adSkip') {
-        save.adSkipCards += def.amount;
-    } else if (def.kind === 'ult' || def.kind === 'rage' || def.kind === 'skinFragments') {
+    } else if (def.kind === 'skinFragments') {
         save.skinFragments += def.amount;
-    } else if (def.kind === 'skillFragments') {
-        save.skillFragments += def.amount;
-    } else if (def.kind === 'petFragments') {
-        save.petFragments += def.amount;
-    } else if (def.kind === 'both') {
-        // 已停售的旧双相箱若通过历史入口补发，仍按原“各一份”合计为皮肤碎片。
-        save.skinFragments += def.amount * 2;
     }
     save.shopPurchases[key] = purchased + 1;
     persist();
@@ -1663,23 +1884,20 @@ export function getStageProgress(id: number): StageProgressEntry {
 
 export function beginStageAttempt(id: number):
     { ok: true; attempt: StageAttempt; def: GD.StageDef } |
-    { ok: false; reason: 'invalid' | 'locked' | 'poor' | 'busy' } {
+    { ok: false; reason: 'invalid' | 'locked' | 'busy' } {
     const def = GD.getStageDef(id);
     if (!def) return { ok: false, reason: 'invalid' };
     if (!isStageUnlocked(id)) return { ok: false, reason: 'locked' };
     if (save.stageAttempt) return { ok: false, reason: 'busy' };
     const progress = getStageProgress(id);
-    // 第1关首通前可无限免费重试；历史失败/中断次数不消耗免费资格，首通后重打才购票
-    const free = id === 1 && !progress.cleared;
-    const paid = free ? 0 : def.ticket;
-    if (save.totalGold < paid) return { ok: false, reason: 'poor' };
+    // 挑战门票已取消：新关卡尝试不再消耗军资，仅由出征流程扣除体力。
+    const paid = 0;
     const attempt: StageAttempt = {
         id: `stage-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
         stageId: id,
         paid,
-        free,
+        free: true,
     };
-    save.totalGold -= paid;
     progress.attempts += 1;
     save.stageProgress[String(id)] = progress;
     save.stageAttempt = attempt;
@@ -1691,10 +1909,10 @@ export interface StageSettlement {
     stageId: number;
     won: boolean;
     firstClear: boolean;
-    ticket: number;
     paid: number;
     refund: number;
     gold: number;
+    /** 旧版局内金币转化已停用，始终为 0。 */
     runGold: number;
     treasure: number;
     achv: number;
@@ -1703,7 +1921,7 @@ export interface StageSettlement {
 }
 
 export function settleStageAttempt(attemptId: string, won: boolean, timeSec: number, wave = 0,
-    runGoldAmount = 0): StageSettlement | null {
+    _legacyRunGoldAmount = 0): StageSettlement | null {
     const attempt = save.stageAttempt;
     if (!attempt || attempt.id !== attemptId) return null;
     const def = GD.getStageDef(attempt.stageId)!;
@@ -1713,10 +1931,12 @@ export function settleStageAttempt(attemptId: string, won: boolean, timeSec: num
         Math.min(def.waves.length, nonNegativeInt(wave) || (won ? def.waves.length : 0)));
     const refund = won ? 0 : Math.floor(attempt.paid * 0.3);
     const gold = won ? (firstClear ? def.firstGold : def.repeatGold) : 0;
-    const runGold = nonNegativeInt(runGoldAmount);
+    // 局内金币产出已移除，旧参数只保留调用兼容，不再转化或追加永久军资。
+    const runGold = 0;
     const treasure = won ? treasureRewardForStage(firstClear) : 0;
     if (won) save.treasure += treasure;
-    const achv = firstClear ? def.firstAchv : 0;
+    // 关卡结算结构保留 achv 字段以兼容旧战报；新版成就不再产出成就点。
+    const achv = 0;
     if (won) {
         // 正常路径在 begin 已计入 attempts；此处兼容从旧档恢复出的未结账目
         progress.attempts = Math.max(progress.attempts, progress.clears + 1);
@@ -1729,20 +1949,15 @@ export function settleStageAttempt(attemptId: string, won: boolean, timeSec: num
         if (!save.idleStartedAt) save.idleStartedAt = Date.now();
         save.totalGold += gold;
         save.lifetimeGold += gold;
-        save.achvPoints += achv;
     } else {
         save.totalGold += refund;
     }
-    // 局内累计金币独立于通关胜负与刷新消耗，结束时 1:1 增发军资。
-    save.totalGold += runGold;
-    save.lifetimeGold += runGold;
     save.stageAttempt = null;
     persist();
     return {
         stageId: attempt.stageId,
         won,
         firstClear,
-        ticket: def.ticket,
         paid: attempt.paid,
         refund,
         gold,
@@ -1760,35 +1975,197 @@ export function recoverStageAttempt(): StageSettlement | null {
     return attempt ? settleStageAttempt(attempt.id, false, 0) : null;
 }
 
-// 广告解锁自动释放的有效期：默认 24 小时，改这一个常量即可调整
-export const AUTO_CAST_UNLOCK_MS = 24 * 60 * 60 * 1000;
-
-// 自动释放是否已解锁：统一按到期时间实时判定，到期后自动失效，不需要清字段
-export function isAutoCastUnlocked(now = Date.now()): boolean {
-    const until = Number(save.autoCastUnlockUntil) || 0;
-    return until > 0 && now < until;
+// ===== 日常副本：独立进度、每日战利品次数与唯一未结尝试 =====
+export interface DungeonDailyStatus {
+    date: string;
+    limit: number;
+    used: number;
+    remaining: number;
 }
 
-// 剩余解锁时长（毫秒），设置页显示用
-export function autoCastUnlockRemainingMs(now = Date.now()): number {
-    return Math.max(0, (Number(save.autoCastUnlockUntil) || 0) - now);
+export function getDungeonDailyStatus(kind: GD.DungeonKind, now = new Date()): DungeonDailyStatus {
+    const date = todayKey(now);
+    // 旧版本该字段表示通关领奖次数；改为入场消耗口径时重置一次，避免误吞挑战次数。
+    if (save.dungeonDailyVersion < 2) {
+        save.dungeonDailyVersion = 2;
+        save.dungeonDailyDate = date;
+        save.dungeonDailyClaimed = {};
+        for (const k of GD.DUNGEON_KIND_ORDER) save.dungeonDailyClaimed[k] = 0;
+        persist();
+    }
+    if (save.dungeonDailyDate !== date) {
+        save.dungeonDailyDate = date;
+        save.dungeonDailyClaimed = {};
+        for (const k of GD.DUNGEON_KIND_ORDER) save.dungeonDailyClaimed[k] = 0;
+        persist();
+    }
+    const used = Math.max(0, Math.min(GD.DUNGEON_DAILY_ATTEMPT_LIMIT,
+        Math.floor(Number(save.dungeonDailyClaimed[kind]) || 0)));
+    save.dungeonDailyClaimed[kind] = used;
+    return {
+        date,
+        limit: GD.DUNGEON_DAILY_ATTEMPT_LIMIT,
+        used,
+        remaining: Math.max(0, GD.DUNGEON_DAILY_ATTEMPT_LIMIT - used),
+    };
 }
 
-export type AutoCastKind = 'ult' | 'rage';
+// 临时测试：技能副本三档全部开放；正式恢复主线门槛时改为 false。
+export const TEST_ALL_SKILL_DUNGEONS_OPEN = true;
 
-// 子开关的存档值；是否真正自动释放还要同时满足 isAutoCastUnlocked()
-export function isAutoCastEnabled(kind: AutoCastKind): boolean {
-    const v = kind === 'ult' ? save.autoUlt : save.autoRage;
-    return v === true;
+export function isDungeonUnlocked(def: GD.DungeonDef): boolean {
+    if (TEST_ALL_SKILL_DUNGEONS_OPEN && def.kind === 'skill') return true;
+    return def.unlockStage <= 0 || getStageProgress(def.unlockStage).cleared;
 }
 
-// 设置页开关：只有解锁有效期内才允许修改，未解锁返回 false 且不改存档
-export function setAutoCastEnabled(kind: AutoCastKind, enabled: boolean): boolean {
-    if (!isAutoCastUnlocked()) return false;
-    if (kind === 'ult') save.autoUlt = enabled;
-    else save.autoRage = enabled;
+export function getDungeonProgress(id: number): StageProgressEntry {
+    const def = GD.getDungeonDef(id);
+    if (!def) return { cleared: false, attempts: 0, clears: 0, bestTimeSec: 0, bestWave: 0 };
+    return save.dungeonProgress[String(id)]
+        || { cleared: false, attempts: 0, clears: 0, bestTimeSec: 0, bestWave: 0 };
+}
+
+export function beginDungeonAttempt(id: number):
+    { ok: true; attempt: DungeonAttempt; def: GD.DungeonDef; dailyRemaining: number } |
+    { ok: false; reason: 'invalid' | 'locked' | 'busy' | 'exhausted' } {
+    const def = GD.getDungeonDef(id);
+    if (!def || !GD.isDungeonKindEnabled(def.kind)) return { ok: false, reason: 'invalid' };
+    if (!isDungeonUnlocked(def)) return { ok: false, reason: 'locked' };
+    if (save.stageAttempt || save.dungeonAttempt) return { ok: false, reason: 'busy' };
+    const daily = getDungeonDailyStatus(def.kind);
+    if (daily.remaining <= 0) return { ok: false, reason: 'exhausted' };
+    const progress = getDungeonProgress(id);
+    const attempt: DungeonAttempt = {
+        id: `dungeon-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+        dungeonId: id,
+    };
+    progress.attempts += 1;
+    save.dungeonProgress[String(id)] = progress;
+    save.dungeonDailyClaimed[def.kind] = daily.used + 1;
+    save.dungeonAttempt = attempt;
     persist();
-    return true;
+    return {
+        ok: true, attempt, def,
+        dailyRemaining: Math.max(0, daily.remaining - 1),
+    };
+}
+
+export interface DungeonPetReward {
+    key: string;
+    name: string;
+    unlocked: boolean;
+    level: number;
+    goldCompensation: number;
+}
+
+export interface DungeonSettlement {
+    dungeonId: number;
+    kind: GD.DungeonKind;
+    won: boolean;
+    firstClear: boolean;
+    dailyRewarded: boolean;
+    dailyRemaining: number;
+    gold: number;
+    runGold: number;
+    rewardAmount: number;
+    treasure: number;
+    /** 技能副本掉落的同名技能；其他副本为 undefined */
+    skillReward?: { key: string; name: string; amount: number };
+    petReward?: DungeonPetReward;
+    progress?: StageProgressEntry;
+}
+
+export function settleDungeonAttempt(attemptId: string, won: boolean, timeSec: number,
+    wave = 0, _legacyRunGoldAmount = 0): DungeonSettlement | null {
+    const attempt = save.dungeonAttempt;
+    if (!attempt || attempt.id !== attemptId) return null;
+    const def = GD.getDungeonDef(attempt.dungeonId);
+    if (!def || !GD.isDungeonKindEnabled(def.kind)) {
+        save.dungeonAttempt = null;
+        persist();
+        return null;
+    }
+    const progress = getDungeonProgress(def.id);
+    const firstClear = won && !progress.cleared;
+    progress.bestWave = Math.max(progress.bestWave,
+        Math.min(def.waves.length, nonNegativeInt(wave) || (won ? def.waves.length : 0)));
+    const gold = won ? (firstClear ? def.firstGold : def.repeatGold) : 0;
+    const runGold = 0;
+    const daily = getDungeonDailyStatus(def.kind);
+    // 次数已在 beginDungeonAttempt 入场时扣除；本次只要通关就发放掉落。
+    const dailyRewarded = won;
+    const rewardAmount = dailyRewarded ? def.rewardAmount : 0;
+    const treasure = dailyRewarded ? def.treasureReward : 0;
+
+    if (won) {
+        progress.attempts = Math.max(progress.attempts, progress.clears + 1);
+        progress.clears += 1;
+        progress.cleared = true;
+        const time = nonNegativeInt(timeSec);
+        progress.bestTimeSec = progress.bestTimeSec > 0 ? Math.min(progress.bestTimeSec, time) : time;
+        save.dungeonProgress[String(def.id)] = progress;
+    }
+    let skillReward: DungeonSettlement['skillReward'];
+    let petReward: DungeonPetReward | undefined;
+    let goldCompensation = 0;
+    if (dailyRewarded) {
+        if (def.kind === 'pet') {
+            const missing = PET_DEFS.filter(pet => getPetLevel(pet.key) <= 0);
+            const upgradeable = PET_DEFS.filter(pet => {
+                const lv = getPetLevel(pet.key);
+                return lv > 0 && lv < PET_MAX_LV;
+            });
+            const pool = missing.length > 0 ? missing : upgradeable;
+            if (pool.length > 0) {
+                const pet = pool[Math.floor(Math.random() * pool.length)];
+                const unlocked = missing.length > 0;
+                if (unlocked) save.petLevels[pet.key] = 1;
+                else save.petCopies[pet.key] = getPetCopies(pet.key) + 1;
+                petReward = {
+                    key: pet.key, name: pet.name, unlocked,
+                    level: getPetLevel(pet.key), goldCompensation: 0,
+                };
+            } else {
+                goldCompensation = Math.max(500, def.repeatGold);
+                petReward = {
+                    key: '', name: '全部宠物已满级', unlocked: false,
+                    level: PET_MAX_LV, goldCompensation,
+                };
+            }
+        } else if (def.kind === 'skill') {
+            // 各难度分别掉 1/2/3 个同名技能道具，具体种类随机但优先未满级技能。
+            const amount = Math.max(1, def.tier);
+            skillReward = grantRandomSkillCopies(amount) || undefined;
+        } else {
+            save.skinFragments += rewardAmount;
+        }
+        save.treasure += treasure;
+    }
+    const settledGold = gold + goldCompensation;
+    save.totalGold += settledGold;
+    save.lifetimeGold += settledGold;
+    save.dungeonAttempt = null;
+    persist();
+    return {
+        dungeonId: def.id,
+        kind: def.kind,
+        won,
+        firstClear,
+        dailyRewarded,
+        dailyRemaining: daily.remaining,
+        gold: settledGold,
+        runGold,
+        rewardAmount,
+        treasure,
+        skillReward,
+        petReward,
+        progress: { ...progress },
+    };
+}
+
+export function recoverDungeonAttempt(): DungeonSettlement | null {
+    const attempt = save.dungeonAttempt;
+    return attempt ? settleDungeonAttempt(attempt.id, false, 0) : null;
 }
 
 // 把一份已解析的存档对象应用进内存（读档 / 历史回退 / 旧档迁移共用）
@@ -1803,8 +2180,6 @@ function applySaveData(raw: any): boolean {
             ? STAMINA_MAX : Math.max(0, Math.min(STAMINA_MAX, Math.floor(rawStamina)));
         save.staminaRecoverAt = hasRecoverAt ? Math.max(0, Math.floor(Number(d.staminaRecoverAt))) : 0;
         save.treasure = Math.max(0, Math.floor(Number(d.treasure) || 0));
-        // 觉醒页已移除：旧档各条觉醒按现行费用曲线累计投入，一次性 1:1 返成军资
-        save.totalGold += refundAwakenOnce(d.awaken);
         save.lifetimeGold = Number(d.lifetimeGold) || 0;
         save.bestKills = Number(d.bestKills) || 0;
         save.totalGames = Number(d.totalGames) || 0;
@@ -1815,10 +2190,6 @@ function applySaveData(raw: any): boolean {
         save.musicOn = d.musicOn !== false;
         save.sfxVol = clampVol(d.sfxVol);
         save.musicVol = d.musicVol == null ? 0.4 : clampVol(d.musicVol);
-        // 自动释放子开关：保留玩家选择；是否生效由 autoCastUnlockUntil 决定
-        save.autoUlt = d.autoUlt === true;
-        save.autoRage = d.autoRage === true;
-        save.autoCastUnlockUntil = Math.max(0, Math.floor(Number(d.autoCastUnlockUntil) || 0));
         // 仅保留微信授权档案；旧版自由昵称和随机昵称不再作为玩家身份展示。
         const rawNickname = typeof d.nickname === 'string'
             ? d.nickname.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 12) : '';
@@ -1826,21 +2197,27 @@ function applySaveData(raw: any): boolean {
         save.nickname = isWxProfile ? rawNickname : '';
         save.nicknameSource = isWxProfile ? 'wechat' : 'default';
         const avatarUrl = typeof d.wxAvatarUrl === 'string' ? d.wxAvatarUrl.slice(0, 512) : '';
-        save.wxAvatarUrl = isWxProfile && /^https:\/\/thirdwx\.qlogo\.cn\//.test(avatarUrl) ? avatarUrl : '';
+        save.wxAvatarUrl = isWxProfile && /^https:\/\/(?:thirdwx|wx)\.qlogo\.cn\//.test(avatarUrl) ? avatarUrl : '';
         save.titleKey = typeof d.titleKey === 'string' ? d.titleKey : '';
         if (LEGACY_TITLE_KEYS[save.titleKey]) save.titleKey = LEGACY_TITLE_KEYS[save.titleKey];
-        save.upgrades = sanitizeUpgrades(d.upgrades);
         save.cardsBest = sanitizeCards(d.cardsBest);
-        save.mainCard = sanitizeMainCard(d.mainCard);
         save.run = sanitizeRun(d.run);
         save.stageProgress = sanitizeStageProgress(d.stageProgress);
         save.stageAttempt = sanitizeStageAttempt(d.stageAttempt);
-        save.spentUpgrades = sanitizeSpent(d.spentUpgrades);
+        save.dungeonProgress = sanitizeDungeonProgress(d.dungeonProgress);
+        save.dungeonAttempt = sanitizeDungeonAttempt(d.dungeonAttempt);
+        save.dungeonDailyDate = typeof d.dungeonDailyDate === 'string' ? d.dungeonDailyDate : '';
+        save.dungeonDailyClaimed = sanitizeDungeonDailyClaimed(d.dungeonDailyClaimed);
+        save.dungeonDailyVersion = Math.max(0, Math.floor(Number(d.dungeonDailyVersion) || 0));
         save.skillLevels = sanitizeSkillLevels(d.skillLevels);
         save.skillSpent = sanitizeSkillSpent(d.skillSpent);
+        save.skillCopies = sanitizeSkillCopies(d.skillCopies);
+        unlockAllPetsAndSkills();
         save.accountLevel = sanitizeAccountLevel(d.accountLevel);
         save.accountStats = sanitizeAccountStats(d.accountStats);
         save.accountStatSpent = sanitizeAccountStatSpent(d.accountStatSpent);
+        save.growthAttackBonus = Math.max(0, Math.floor(Number(d.growthAttackBonus) || 0));
+        save.growthHpBonus = Math.max(0, Math.floor(Number(d.growthHpBonus) || 0));
         const fragments = d.matrixFragments && typeof d.matrixFragments === 'object' ? d.matrixFragments : {};
         const hasSkinField = d.skinFragments !== undefined && d.skinFragments !== null
             && isFinite(Number(d.skinFragments));
@@ -1857,16 +2234,32 @@ function applySaveData(raw: any): boolean {
         save.idleGoldRemainder = isFinite(idleGold) ? Math.max(0, Math.min(0.999999, idleGold)) : 0;
         save.idleTreasureRemainder = isFinite(idleTreasure)
             ? Math.max(0, Math.min(0.999999, idleTreasure)) : 0;
-        save.dailySignDate = typeof d.dailySignDate === 'string' ? d.dailySignDate : '';
-        save.dailyNormalClaimed = d.dailyNormalClaimed === true;
-        save.dailyAdClaimed = d.dailyAdClaimed === true;
-        save.dailyShareClaimed = d.dailyShareClaimed === true;
+        const idleSoul = Number(d.idleSoulRemainder);
+        save.idleSoulRemainder = isFinite(idleSoul)
+            ? Math.max(0, Math.min(0.999999, idleSoul)) : 0;
+        // 签到：旧档没有计时起点时留 0，由 getDailySignStatus 首次读取时补写
+        const signStart = Number(d.dailySignStartAt);
+        save.dailySignStartAt = isFinite(signStart) && signStart > 0 ? Math.floor(signStart) : 0;
+        const signDay = Number(d.dailySignDayIndex);
+        save.dailySignDayIndex = isFinite(signDay) ? Math.max(0, Math.floor(signDay)) : 0;
+        save.dailySignClaimedDays = Array.isArray(d.dailySignClaimedDays)
+            ? Array.from(new Set<number>(d.dailySignClaimedDays
+                .map((v: any) => Math.floor(Number(v) || 0))
+                .filter((v: number) => Number.isFinite(v) && v >= 0))).sort((a, b) => a - b)
+            : [];
+        const signVersion = Number(d.dailySignVersion);
+        save.dailySignVersion = isFinite(signVersion) ? Math.max(0, Math.floor(signVersion)) : 0;
+        // 更早版本用 YYYY-MM-DD + 普通签到标记；仅在日期是今天时转换成 epoch 日供一次迁移。
+        if (save.dailySignVersion < 2 && typeof d.dailySignDate === 'string'
+            && d.dailySignDate === todayKey(new Date()) && d.dailyNormalClaimed === true) {
+            save.dailySignDayIndex = Math.floor(Date.now() / SIGN_DAY_MS);
+        }
         save.adSkipCards = Math.max(0, Math.floor(Number(d.adSkipCards) || 0));
-        save.skillFragments = Math.max(0, Math.floor(Number(d.skillFragments) || 0));
-        save.petFragments = Math.max(0, Math.floor(Number(d.petFragments) || 0));
         save.petLevels = sanitizePetLevels(d.petLevels);
-        // 装配槽：旧档缺字段或脏数据时回退全空；只允许 pet/skill 图鉴里存在的 key。
-        save.petSlots = sanitizeSlots(d.petSlots, allPetKeys());
+        save.petCopies = sanitizePetCopies(d.petCopies);
+        unlockAllPetsAndSkills();
+        // 宠物旧 5 槽收敛为 3 个自由槽：仅保留已解锁、未重复的合法宠物。
+        save.petSlots = normalizePetSlots(d.petSlots, key => getPetLevel(key) > 0);
         save.skillSlots = sanitizeSlots(d.skillSlots, allSkillKeys());
         // 旧档没有免费抽奖字段：首次接入按满 5 次发放，不追溯历史抽奖。
         save.gachaFreeCharges = d.gachaFreeCharges == null
@@ -1877,12 +2270,25 @@ function applySaveData(raw: any): boolean {
         save.shopDate = typeof d.shopDate === 'string' ? d.shopDate : '';
         save.shopPurchases = sanitizeShopPurchases(d.shopPurchases);
         save.bossCodex = sanitizeBossCodex(d.bossCodex);
-        // 旧档缺字段：成就按未达成、成就点按 0 读；已拥有与成型流派按空表读
-        save.achvState = sanitizeBoolMap(d.achvState);
-        save.achvOwned = sanitizeBoolMap(d.achvOwned);
-        save.achvPoints = Math.max(0, Math.floor(Number(d.achvPoints) || 0));
+        // 旧兑换权益只保留实际影响战斗的「开局多一张卡」。
+        const oldAchvOwned = sanitizeBoolMap(d.achvOwned);
+        const keepStarterCard = oldAchvOwned.shop_extraCard === true
+            || save.achvOwned?.shop_extraCard === true;
+        save.achvOwned = keepStarterCard ? { shop_extraCard: true } : {};
+        if (Number(d.achvVersion) >= 2 && d.achvClaimed && typeof d.achvClaimed === 'object') {
+            const claimed: Record<string, boolean> = {};
+            for (const key of Object.keys(d.achvClaimed)) {
+                if (/^stage_(?:[1-9]|[1-9][0-9]|100)$/.test(key) && d.achvClaimed[key] === true) {
+                    claimed[key] = true;
+                }
+            }
+            save.achvClaimed = claimed;
+        } else {
+            // v1 的成就线路档位与更早版本的成就点都不适用于逐关奖励。
+            save.achvClaimed = {};
+        }
         save.playSeconds = Math.max(0, Math.floor(Number(d.playSeconds) || 0));
-        save.schoolsFormed = sanitizeSchools(d.schoolsFormed);
+        save.achvVersion = 2;
         // 隐私授权：旧档缺字段按未选择处理；两个榜单开关默认关闭
         save.privacyConsent = d.privacyConsent === 'agreed' || d.privacyConsent === 'local'
             ? d.privacyConsent : 'unknown';
@@ -1949,21 +2355,32 @@ export function loadSave(): void {
         if (!best || progressScore(c.d) > progressScore(best.d)) best = c;
     }
 
-    // 旧档进度更高而被选中时，自动释放的本地偏好仍以最近一次写入的主键为准：
-    // 解锁到期时间与两个子开关都不能被更老的存档快照覆盖。
+    // 旧档进度更高而被选中时，关卡进度与未结账目仍以最近一次写入的主键为准。
     if (best && best.key !== SAVE_KEY && ownData) {
-        if (typeof ownData.autoUlt === 'boolean') best.d.autoUlt = ownData.autoUlt;
-        if (typeof ownData.autoRage === 'boolean') best.d.autoRage = ownData.autoRage;
-        const until = Number(ownData.autoCastUnlockUntil);
-        if (isFinite(until)) best.d.autoCastUnlockUntil = until;
         best.d.stageProgress = mergeStageProgress(best.d.stageProgress, ownData.stageProgress);
         // 未结账目以当前主键为准；主键没有该字段时才沿用被选中的旧档
         if (ownData.stageAttempt !== undefined) best.d.stageAttempt = ownData.stageAttempt;
+        // 副本字段只存在于新版主键，旧档选优时不能把它们丢掉。
+        if (ownData.dungeonProgress !== undefined) best.d.dungeonProgress = ownData.dungeonProgress;
+        if (ownData.dungeonAttempt !== undefined) best.d.dungeonAttempt = ownData.dungeonAttempt;
+        if (ownData.dungeonDailyDate !== undefined) best.d.dungeonDailyDate = ownData.dungeonDailyDate;
+        if (ownData.dungeonDailyClaimed !== undefined) best.d.dungeonDailyClaimed = ownData.dungeonDailyClaimed;
+        if (ownData.dungeonDailyVersion !== undefined) best.d.dungeonDailyVersion = ownData.dungeonDailyVersion;
+        // 成长奖励可能已写入主键但旧档进度评分较低；选优时保留较高的永久属性，避免回退。
+        best.d.growthAttackBonus = Math.max(0, Math.floor(Number(best.d.growthAttackBonus) || 0),
+            Math.floor(Number(ownData.growthAttackBonus) || 0));
+        best.d.growthHpBonus = Math.max(0, Math.floor(Number(best.d.growthHpBonus) || 0),
+            Math.floor(Number(ownData.growthHpBonus) || 0));
+        best.d.achvClaimed = { ...(best.d.achvClaimed || {}) };
+        for (const [key, value] of Object.entries(ownData.achvClaimed || {})) {
+            if (value === true) best.d.achvClaimed[key] = true;
+        }
     }
 
     // 没有任何可读档：保留默认值；若主键存在却读不出来，禁止用空档覆盖
     if (!best) {
         if (ownRaw) allowPersist = false;
+        unlockAllPetsAndSkills();
         return;
     }
 
@@ -1974,11 +2391,7 @@ export function loadSave(): void {
         return;
     }
     recoverStageAttempt();
-    // 旧档觉醒返军资：即使读的是当前主键档，也立即写入，防止返点只停留在内存
-    if (awakenRefundDirty) {
-        awakenRefundDirty = false;
-        persist();
-    }
+    recoverDungeonAttempt();
     // 旧昵称被内容安全规则替换：立即落盘，避免下次启动重复提示
     if (nicknameRepaired) {
         nicknameRepaired = false;
@@ -2023,7 +2436,6 @@ function migrateLegacyManual(): void {
             totalKills: Number(d.totalKills) || 0,
             ragedOnce: d.ragedOnce === true,
             topRuns: Array.isArray(d.topRuns) ? d.topRuns : [],
-            upgrades: d.upgrades || {},
             skins: d.skins || undefined,
             nickname: typeof d.nickname === 'string' ? d.nickname : undefined,
             nicknameSource: d.nicknameSource === 'wechat' ? 'wechat' : 'default',
@@ -2041,7 +2453,7 @@ function migrateLegacyManual(): void {
 export function clearLocalGameData(): void {
     const keys = [
         SAVE_KEY, `${SAVE_KEY}__tmp`, HISTORY_KEY, MANUAL_KEY, LEGACY_MANUAL_KEY,
-        ...LEGACY_KEYS, AWAKEN_REFUND_KEY,
+        ...LEGACY_KEYS, 'suilianzhe_awaken_refund_v1',
     ];
     for (const key of keys) removeRaw(key);
     // 损坏档备份也属于本机进度，按前缀清理，避免手工恢复时重新看到旧数据。
@@ -2058,8 +2470,7 @@ export function clearLocalGameData(): void {
     } catch { /* 无法枚举时至少已清除正式存档与历史 */ }
     allowPersist = false;
     pendingResume = false;
-    awakenRefundPaid = null;
-    awakenRefundDirty = false;
+    unlockAllPetsAndSkills();
 }
 
 export function persist(): void {

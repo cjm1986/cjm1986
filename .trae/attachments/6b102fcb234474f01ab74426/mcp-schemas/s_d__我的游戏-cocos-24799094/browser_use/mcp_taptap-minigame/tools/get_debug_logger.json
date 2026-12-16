@@ -1,0 +1,8 @@
+{
+  "name": "get_debug_logger",
+  "description": "🔧 Get on-screen debug logger / 屏幕日志系统 / 调试日志工具.\n\nCALL THIS WHEN user says:\n- \"添加日志工具\" / \"add logger\" / \"add debug tool\"\n- \"屏幕日志\" / \"screen log\" / \"on-screen log\"\n- \"看不到日志\" / \"can't see logs\" / \"无法查看控制台\"\n- \"移动端调试\" / \"mobile debug\" / \"手机测试\"\n- \"调试工具\" / \"debug tool\" / \"debugging\"\n- \"显示日志在屏幕上\" / \"show logs on screen\"\n\nFeatures:\n- 右下角绿色小圆点 → 点击显示日志面板\n- 日志分级 (log/warn/error)，自动去重\n- 支持复制日志，自动拦截 console\n- 移动端友好，非程序员也能用\n\nReturns: DebugLogger setup guide + usage. AI can copy files from /Volumes/Q/MiniGame/Mcp/Tank/DebugLogger to project.\n\nPerfect for: H5 games, mobile testing, non-technical users.",
+  "arguments": {
+    "type": "object",
+    "properties": {}
+  }
+}

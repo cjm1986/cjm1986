@@ -1,0 +1,26 @@
+{
+  "name": "list_share_templates",
+  "description": "**PREREQUISITE: An app MUST be selected first.** Before calling this tool, ALWAYS call get_current_app_info to verify an app is selected. If not, guide user through: 1) Call list_developers_and_apps, 2) Show list to user and ASK them to choose, 3) Call select_app with user's choice. List all share templates for currently selected app. Auto-fetches developer_id and app_id. Shows template status (0=pending, 1=approved, 2=rejected, 3=audit error). **IMPORTANT: When multiple templates exist, ALWAYS show the complete list to the user and explicitly ASK them which one they want to use - DO NOT automatically choose a template without user confirmation.** NOTE: To modify or delete templates, please use TapTap Developer Center (https://developer.taptap.cn).",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "developer_id": {
+        "type": "number",
+        "description": "Developer ID (optional, will be auto-filled from context or cache)"
+      },
+      "app_id": {
+        "type": "number",
+        "description": "App ID (optional, will be auto-filled from context or cache)"
+      },
+      "page": {
+        "type": "number",
+        "description": "Page number for pagination (optional, default 1, starts from 1)"
+      },
+      "page_size": {
+        "type": "number",
+        "description": "Number of items per page (optional, default 10)"
+      }
+    },
+    "required": []
+  }
+}

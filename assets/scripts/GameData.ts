@@ -1,312 +1,121 @@
-// 《碎链者》数值与规则表（移植自原 index.html）
+﻿// 《碎链者》数值与规则表（移植自原 index.html）
 
-// 皮肤属性：只提供不占天赋/觉醒维度的全局加成，所有已解锁皮肤累加
-export interface SkinStats {
-    atk: number;           // 攻击伤害加成（0.02 = +2%）
-    goldGain: number;      // 军资收益加成
-    ultCharge: number;     // 大招充能速度加成
-    range: number;         // 自动施法范围加成
-    waveSpeed: number;     // 刀波飞行速度加成
-    contactResist: number; // 近身受击伤害减免
-    pierce: number;        // 刀波穿透加成（作用于所有刀光）
-}
-
+// 皮肤仅提供外观与角色设定，不再附带战斗属性。
 export interface SkinDef {
     key: string;
     name: string;
     fragmentCost: number;
-    tagline: string; // 卡面唯一一句核心卖点
-    lore: string;    // 属性详情里的人物描述
-    stats: SkinStats;
+    tagline: string; // 卡面一句角色描述
+    lore: string;    // 人物背景故事
+    // 皮肤武器长度：刀光、圣剑、战意的视觉尺寸统一由它推导，切换皮肤等比缩放
+    weaponLength: number;
 }
 
 export const SKINS: SkinDef[] = [
     {
-        key: 'default', name: '焚誓者', fragmentCost: 0, tagline: '攻守均衡的基础战士。',
+        key: 'default', name: '焚誓者', fragmentCost: 0, tagline: '从灰烬中爬起来的新兵。', weaponLength: 1,
         lore: '从灰烬里爬出来的新兵，肩上还留着锁链磨出的旧疤。他不问王座属于谁，只知道向前挥斧，直到最后一头野兽倒在焦土上。',
-        stats: { atk: 0.02, goldGain: 0, ultCharge: 0, range: 0, waveSpeed: 0, contactResist: 0, pierce: 0 },
     },
     {
-        key: 'gapblade', name: '隙刃', fragmentCost: 30, tagline: '刀光更快，出手更利。',
+        key: 'gapblade', name: '隙刃', fragmentCost: 30, tagline: '刀锋如裂隙，迅捷无声。', weaponLength: 1.06,
         lore: '刀锋在他手里像一道会呼吸的裂隙，风还没起，敌人已被从中分开。他只信一击定生死，从不给对手第二次呼吸的机会。',
-        stats: { atk: 0.03, goldGain: 0, ultCharge: 0, range: 0, waveSpeed: 0.05, contactResist: 0, pierce: 0 },
     },
     {
-        key: 'stormtongue', name: '雷语', fragmentCost: 90, tagline: '风暴充能更快，大招更早落下。',
+        key: 'stormtongue', name: '雷语', fragmentCost: 90, tagline: '掌间雷声低鸣，踏雨而行。', weaponLength: 1.12,
         lore: '雷声顺着掌纹低鸣，风暴是他与荒野的约定。他背着锁链的记忆，也握着不再跪伏的誓约，在焦土上唤来雷雨。',
-        stats: { atk: 0, goldGain: 0, ultCharge: 0.08, range: 0.03, waveSpeed: 0, contactResist: 0, pierce: 0 },
     },
     {
-        key: 'bloodbind', name: '血缚', fragmentCost: 250, tagline: '近身血战，受伤更少。',
+        key: 'bloodbind', name: '血缚', fragmentCost: 250, tagline: '狂血灼身，寸步不退。', weaponLength: 1.18,
         lore: '狂血在血管里烧了半生，他从不后退半步。哪怕浑身是伤，也要把最后一口气砸进敌人的面门。',
-        stats: { atk: 0.03, goldGain: 0, ultCharge: 0, range: 0, waveSpeed: 0, contactResist: 0.05, pierce: 0 },
     },
     {
-        key: 'ashcrown', name: '烬冠', fragmentCost: 650, tagline: '战利丰厚，军资滚滚。',
+        key: 'ashcrown', name: '烬冠', fragmentCost: 650, tagline: '暗金王座，灰烬加冕。', weaponLength: 1.26,
         lore: '暗金王座由无数战旗与骸骨铸成，他坐在焦土中央俯视荒原。烬冠一声令下，斧刃便会吞没黎明。',
-        stats: { atk: 0.02, goldGain: 0.08, ultCharge: 0, range: 0, waveSpeed: 0, contactResist: 0, pierce: 0 },
     },
 ];
+
+// 五套皮肤的人物刀光、圣剑、战意与圣剑朝向共用这一张对应表。
+export const SKIN_FX_SUFFIX: Record<string, string> = {
+    default: '',
+    gapblade: '_ice',
+    stormtongue: '_thunder',
+    bloodbind: '_blood',
+    ashcrown: '_holy',
+};
+
+const ULT_SPRITE_ANGLE: Record<string, number> = {
+    default: 180,
+    gapblade: -151,
+    stormtongue: -135,
+    bloodbind: -130,
+    ashcrown: -152,
+};
+
+export function skinFxSuffix(key: string): string {
+    return SKIN_FX_SUFFIX[key] ?? SKIN_FX_SUFFIX.default;
+}
+
+export function skinUltSpriteAngle(key: string): number {
+    return ULT_SPRITE_ANGLE[key] ?? ULT_SPRITE_ANGLE.default;
+}
+
+export type SkinFxKind = 'slash' | 'ultimate' | 'rage';
+
+export function skinFxPath(key: string, kind: SkinFxKind): string {
+    // 雷语人物刀光使用紫色重染版；圣剑与战意仍使用雷霆专属素材。
+    if (kind === 'slash' && key === 'stormtongue') return 'tex/fx/fx_slash_purple';
+    return `tex/fx/fx_${kind}${skinFxSuffix(key)}`;
+}
 
 export function skinDef(key: string): SkinDef {
     return SKINS.find(s => s.key === key) || SKINS[0];
 }
 
-export function skinStats(key: string): SkinStats {
-    return skinDef(key).stats;
-}
-
-// 已解锁皮肤属性累加；外观仍只看当前选中的皮肤
-export function aggregateSkinStats(unlocked: string[]): SkinStats {
-    const out: SkinStats = {
-        atk: 0, goldGain: 0, ultCharge: 0, range: 0, waveSpeed: 0, contactResist: 0, pierce: 0,
-    };
-    for (const s of SKINS) {
-        if (unlocked.indexOf(s.key) < 0) continue;
-        out.atk += s.stats.atk;
-        out.goldGain += s.stats.goldGain;
-        out.ultCharge += s.stats.ultCharge;
-        out.range += s.stats.range;
-        out.waveSpeed += s.stats.waveSpeed;
-        out.contactResist += s.stats.contactResist;
-        out.pierce += s.stats.pierce;
-    }
-    return out;
-}
-
-export interface SkinTrait {
-    label: string;
-    value: string;
-    kind: 'atk' | 'def' | 'base';
-}
-
-// 属性文案由数值统一派生；卡面上不再逐条展示，只在详情里列出
-export function statsTraits(s: SkinStats): SkinTrait[] {
-    const out: SkinTrait[] = [];
-    if (s.atk) out.push({ label: '攻击力', value: `+${Math.round(s.atk * 100)}%`, kind: 'atk' });
-    if (s.goldGain) out.push({ label: '军资收益', value: `+${Math.round(s.goldGain * 100)}%`, kind: 'atk' });
-    if (s.ultCharge) out.push({ label: '大招充能', value: `+${Math.round(s.ultCharge * 100)}%`, kind: 'atk' });
-    if (s.range) out.push({ label: '攻击范围', value: `+${Math.round(s.range * 100)}%`, kind: 'atk' });
-    if (s.waveSpeed) out.push({ label: '刀波飞行速度', value: `+${Math.round(s.waveSpeed * 100)}%`, kind: 'atk' });
-    if (s.pierce) out.push({ label: '刀波穿透', value: `+${s.pierce}`, kind: 'atk' });
-    if (s.contactResist) out.push({ label: '近身受击伤害', value: `-${Math.round(s.contactResist * 100)}%`, kind: 'def' });
-    if (!out.length) out.push({ label: '均衡配置', value: '无额外加成', kind: 'base' });
-    return out;
-}
-
-export function skinTraits(key: string): SkinTrait[] {
-    return statsTraits(skinStats(key));
-}
-
-export interface PermUpgrade {
-    key: string;
-    name: string;
-    base: number;
-    maxLv: number;
-    desc: (lv: number) => string;
-    next: (lv: number) => string;
-    // 三线分组；旧条目没有该字段，不进入成长页
-    line?: 'econ' | 'build' | 'survive';
-}
-
-export const PERM_LINES: { key: 'econ' | 'build' | 'survive'; name: string; desc: string; color: string }[] = [
-    { key: 'econ', name: '经济线', desc: '军资与宝箱', color: '#FFC857' },
-    { key: 'build', name: '构筑线', desc: '开局与选卡', color: '#8FB4D9' },
-    { key: 'survive', name: '生存线', desc: '复活与生命', color: '#6FD9B8' },
-];
-
-// 怒潮传承：缓指数成长，每级 ×1.033（Lv100 约 ×25.7，不再出现 1e30 溢出）
-export const WARCRY_GROWTH = 1.033;
-
-export const PERM_UPGRADES: PermUpgrade[] = [
-    { key: 'grip', name: '碎骨之握', base: 100, maxLv: 100, desc: lv => `每杀 1 只怪，军资计数 +${1 + lv}`, next: lv => `+${1 + lv + 1}` },
-    { key: 'blood', name: '古魂之血', base: 80, maxLv: 100, desc: lv => `刀光数量 ${2 + lv} 道`, next: lv => `+1 道（${2 + lv + 1} 道）` },
-    {
-        key: 'warcry', name: '怒潮传承', base: 120, maxLv: 100,
-        desc: lv => `攻击力 +${formatNum((Math.pow(WARCRY_GROWTH, lv) - 1) * 100)}%（每级 ×${WARCRY_GROWTH}）`,
-        next: lv => `+${formatNum((Math.pow(WARCRY_GROWTH, lv + 1) - 1) * 100)}%`,
-    },
-    { key: 'rageheart', name: '狂暴之心', base: 200, maxLv: 100, desc: lv => `狂暴时长 ${10 + lv}s`, next: lv => `${10 + lv + 1}s` },
-    { key: 'range', name: '战斗饥渴', base: 150, maxLv: 100, desc: lv => `刀光速度 +${lv * 8}%`, next: lv => `+${(lv + 1) * 8}%` },
-    {
-        key: 'gold', name: '军资征收', base: 100, maxLv: 5, line: 'econ',
-        desc: lv => `军资获取 +${lv * 10}%`, next: lv => `+${(lv + 1) * 10}%`,
-    },
-    {
-        key: 'loot', name: '掉落品质', base: 100, maxLv: 5, line: 'econ',
-        desc: lv => `稀有卡提前 ${lv * 2} 级出现`,
-        next: lv => `提前 ${(lv + 1) * 2} 级`,
-    },
-    {
-        key: 'chest', name: '宝箱加成', base: 100, maxLv: 5, line: 'econ',
-        desc: lv => `精英/首领宝箱掉落率 +${lv * 8}%`,
-        next: lv => `+${(lv + 1) * 8}%`,
-    },
-    {
-        key: 'starter', name: '开局赠卡', base: 200, maxLv: 3, line: 'build',
-        desc: lv => (lv > 0 ? `开局免费 ${lv} 张随机卡` : '开局不赠卡'),
-        next: lv => `开局免费 ${lv + 1} 张随机卡`,
-    },
-    {
-        key: 'reroll', name: '重抽次数', base: 200, maxLv: 3, line: 'build',
-        desc: lv => `三选一可重抽 ${lv} 次`,
-        next: lv => `可重抽 ${lv + 1} 次`,
-    },
-    {
-        key: 'pool', name: '卡池扩容', base: 200, maxLv: 2, line: 'build',
-        desc: lv => (lv > 0 ? `本命卡上限 +${lv}（需在图鉴设置本命卡）` : '需在图鉴设置本命卡'),
-        next: lv => `本命卡上限再 +1（需在图鉴设置）`,
-    },
-    {
-        key: 'revive', name: '免死符', base: 150, maxLv: 2, line: 'survive',
-        desc: lv => `每局多 ${lv} 次复活`,
-        next: lv => `每局多 ${lv + 1} 次复活`,
-    },
-    {
-        key: 'shield', name: '开局护盾', base: 150, maxLv: 3, line: 'survive',
-        desc: lv => `开局无敌 ${lv * 5} 秒`,
-        next: lv => `开局无敌 ${(lv + 1) * 5} 秒`,
-    },
-    {
-        key: 'hp', name: '生命底子', base: 150, maxLv: 5, line: 'survive',
-        desc: lv => `开局血量 +${lv * 20}%`,
-        next: lv => `+${(lv + 1) * 20}%`,
-    },
-];
-
-// 成长页：按三线分组，仅展示带 line 的节点
-export function permUpgradesOf(line: 'econ' | 'build' | 'survive'): PermUpgrade[] {
-    return PERM_UPGRADES.filter(u => u.line === line);
-}
-// BOSS 宝箱：每级 +8% 掉落率（与旧掉落品质分离）
-export function chestDropBonus(lv: number): number {
-    return Math.max(0, lv) * 0.08;
-}
-// 稀有卡提前出现：每级让卡池解锁等级提前 2 级
-export function cardUnlockBonus(lv: number): number {
-    return Math.max(0, Math.floor(lv)) * 2;
-}
-export function starterCardCount(lv: number): number {
-    return Math.max(0, Math.floor(lv));
-}
-export function rerollCount(lv: number): number {
-    return Math.max(0, Math.floor(lv));
-}
-export function hpBaseMult(lv: number): number {
-    return 1 + Math.max(0, Math.floor(lv)) * 0.2;
-}
-export function shieldSeconds(lv: number): number {
-    return Math.max(0, Math.floor(lv)) * 5;
-}
-export function reviveCount(lv: number): number {
-    return Math.max(0, Math.floor(lv));
-}
-
-// 天赋单级费用：ceil(base × 1.45^lv)，经济 base100、构筑 base200、生存 base150
-const TALENT_COST_GROWTH = 1.45;
-export function upgradePrice(base: number, lv: number): number {
-    const n = Math.max(0, Math.floor(lv));
-    return Math.ceil(base * Math.pow(TALENT_COST_GROWTH, n));
-}
-
-// 天赋 0→lv 的累计应投入：按实际费用公式逐级累加，用于旧档退款基数补算
-export function talentSpentTotal(base: number, lv: number): number {
-    let sum = 0;
-    for (let i = 0; i < Math.max(0, Math.floor(lv)); i++) sum += upgradePrice(base, i);
-    return sum;
-}
-
-export function killValue(u: Record<string, number>): number {
-    return 1 + (u['grip'] || 0);
-}
-export function ragePerKill(_u: Record<string, number>): number {
-    return 5;
-}
-// 先祖之血：基础 2 道，每级再增加 1 道同时放出的普攻刀光
-export function bladeCount(u: Record<string, number>): number {
-    return 2 + Math.max(0, Math.floor(u['blood'] || 0));
-}
-// 怒潮传承：缓指数成长，每级 ×1.033（Lv100 约 ×25.7，不再出现 1e30 溢出）
-export function warcryBonusAt(lv: number): number {
-    return Math.pow(WARCRY_GROWTH, Math.max(0, Math.floor(lv))) - 1;
-}
-export function warcryAtkBonus(u: Record<string, number>): number {
-    return warcryBonusAt(Math.floor(u['warcry'] || 0));
-}
-export function rageDurationMs(u: Record<string, number>): number {
-    return 10000 + (u['rageheart'] || 0) * 1000;
-}
-// 战斗饥渴：只提高刀光飞行速度，与皮肤刀波速度叠乘
-export function waveSpeedMult(u: Record<string, number>): number {
-    return 1 + (u['range'] || 0) * 0.08;
-}
-export function goldMultiplier(u: Record<string, number>): number {
-    return 1 + (u['gold'] || 0) * 0.1;
-}
-// 寒霜锁链：刀光命中几率冰冻（每级 +0.5%，Lv100 50%），目标减速 50%
-export function talentFreezeChance(lv: number): number {
-    return Math.min(0.5, Math.max(0, lv) * 0.005);
+// 皮肤武器长度：刀光/圣剑/战意的尺寸都乘以它，切换皮肤时等比缩放
+export function skinWeaponLength(key: string): number {
+    return Math.max(0.5, skinDef(key).weaponLength || 1);
 }
 
 // ===== 局内成长（方案 A 幸存者化）=====
-// 击杀给经验、升级三选一；卡池按五条流派分组，每组 2 张常规卡 + 1 张专属卡
-// 三围只来自局内三选一，不再由觉醒/旧天赋折算开局
-
-export type School = 'swarm' | 'pierce' | 'burst' | 'skill' | 'control';
-export const SCHOOLS: { key: School; name: string }[] = [
-    { key: 'swarm', name: '铺场流' },
-    { key: 'pierce', name: '贯穿流' },
-    { key: 'burst', name: '爆发流' },
-    { key: 'skill', name: '技能流' },
-    { key: 'control', name: '控制流' },
-];
-// 流派图鉴每栏底部的一句定位
-export const SCHOOL_TAGLINES: Record<string, string> = {
-    swarm: '靠数量与出刀频率铺满屏幕',
-    pierce: '一线贯穿，穿透越多收益越高',
-    burst: '高暴击与收割，专吃残血精英',
-    skill: '能量与怒潮叠加，技能更狠',
-    control: '减速与弹射，把怪压在栅栏外',
-};
-// 某流派累计投入卡等级达到该值，HUD 亮出流派成型标识
-export const SCHOOL_DONE_THRESHOLD = 6;
-export function schoolName(key: string): string {
-    const s = SCHOOLS.find(x => x.key === key);
-    return s ? s.name : '';
-}
+// 击杀给经验、升级三选一；所有卡牌进入同一个抽取池
+// 三围只来自局内三选一，不再由旧永久升级折算开局
 
 export interface CardDef {
     key: string;
     name: string;
-    school: School;
     weight: number; // 抽取权重
     maxLv: number;  // 单卡等级上限
     minLv: number;  // 玩家等级达到后才进入卡池
 }
 
-// 15 张：五流派各 3 张，专属卡权重 5、Lv5 后出现
+// 当前局内卡池：圣剑/战意 + 仍保留实际战斗效果的旧技能。
+// 圣剑·连射：每级 +12% 释放速度；战意·强攻：每级 +15% 技能伤害。
 export const CARD_DEFS: CardDef[] = [
-    // 铺场流：靠数量与出刀频率铺满屏幕
-    { key: 'blades', name: '裂空·刀数', school: 'swarm', weight: 12, maxLv: 5, minLv: 1 },
-    { key: 'bladeHaste', name: '疾斩·刀速', school: 'swarm', weight: 12, maxLv: 8, minLv: 1 },
-    { key: 'volley', name: '万刃·齐射', school: 'swarm', weight: 5, maxLv: 3, minLv: 5 },
-    // 贯穿流：一条线穿到底
-    { key: 'pierce', name: '破甲·穿透', school: 'pierce', weight: 12, maxLv: 5, minLv: 1 },
-    { key: 'width', name: '刀势·宽度', school: 'pierce', weight: 10, maxLv: 6, minLv: 1 },
-    { key: 'pierceMastery', name: '贯穿斩', school: 'pierce', weight: 5, maxLv: 1, minLv: 5 },
-    // 爆发流：暴击与收割
-    { key: 'crit', name: '毁灭·暴击', school: 'burst', weight: 12, maxLv: 10, minLv: 1 },
-    { key: 'lifesteal', name: '赤汲·吸血', school: 'burst', weight: 10, maxLv: 10, minLv: 1 },
-    { key: 'execute', name: '断末', school: 'burst', weight: 5, maxLv: 1, minLv: 5 },
-    // 技能流：大招与狂暴
-    { key: 'energy', name: '充能·能量', school: 'skill', weight: 12, maxLv: 8, minLv: 1 },
-    { key: 'warcry', name: '怒潮·强度', school: 'skill', weight: 10, maxLv: 8, minLv: 1 },
-    { key: 'chargeCore', name: '充能核心', school: 'skill', weight: 5, maxLv: 1, minLv: 5 },
-    // 控制流：减速、射程与弹射
-    { key: 'slow', name: '霜蚀·减速', school: 'control', weight: 12, maxLv: 3, minLv: 1 },
-    { key: 'range', name: '控场·范围', school: 'control', weight: 10, maxLv: 6, minLv: 1 },
-    { key: 'frostBounce', name: '霜蚀·弹射', school: 'control', weight: 5, maxLv: 1, minLv: 5 },
+    { key: 'holySwordCd', name: '圣剑·连射', weight: 12, maxLv: 5, minLv: 1 },
+    { key: 'rageExtend', name: '战意·强攻', weight: 12, maxLv: 8, minLv: 1 },
+    { key: 'blades', name: '裂空·刀数', weight: 12, maxLv: 5, minLv: 1 },
+    { key: 'bladeHaste', name: '疾斩·刀速', weight: 12, maxLv: 8, minLv: 1 },
+    { key: 'volley', name: '万刃·齐射', weight: 5, maxLv: 3, minLv: 5 },
+    { key: 'pierce', name: '破甲·穿透', weight: 12, maxLv: 5, minLv: 1 },
+    { key: 'width', name: '刀势·宽度', weight: 10, maxLv: 6, minLv: 1 },
+    { key: 'pierceMastery', name: '贯穿斩', weight: 5, maxLv: 1, minLv: 5 },
+    { key: 'crit', name: '毁灭·暴击', weight: 12, maxLv: 10, minLv: 1 },
+    { key: 'lifesteal', name: '赤汲·吸血', weight: 10, maxLv: 10, minLv: 1 },
+    { key: 'execute', name: '断末', weight: 5, maxLv: 1, minLv: 5 },
+    { key: 'slow', name: '霜蚀·减速', weight: 12, maxLv: 3, minLv: 1 },
+    { key: 'range', name: '控场·范围', weight: 10, maxLv: 6, minLv: 1 },
+    { key: 'frostBounce', name: '霜蚀·弹射', weight: 5, maxLv: 1, minLv: 5 },
 ];
+
+// 已移除的旧版能量/强度卡：仅用于清洗并保留存档中的历史等级，不进入卡池与技能图鉴。
+export const ARCHIVED_CARD_DEFS: CardDef[] = [
+    { key: 'energy', name: '充能·能量', weight: 12, maxLv: 8, minLv: 1 },
+    { key: 'warcry', name: '怒潮·强度', weight: 10, maxLv: 8, minLv: 1 },
+    { key: 'chargeCore', name: '充能核心', weight: 5, maxLv: 1, minLv: 5 },
+];
+
+// 技能页图鉴只展示当前局内卡。
+export const COLLECTION_CARD_DEFS: CardDef[] = CARD_DEFS;
 
 export function cardDef(key: string): CardDef | undefined {
     return CARD_DEFS.find(c => c.key === key);
@@ -316,6 +125,9 @@ export function cardDef(key: string): CardDef | undefined {
 export function cardEffect(key: string, lv: number): string {
     const n = Math.max(0, Math.floor(lv));
     switch (key) {
+        case 'holySwordCd': return `圣剑释放速度 +${n * 12}%`;
+        case 'rageExtend': return `战意技能伤害 +${n * 15}%`;
+        // 以下为局内技能的图鉴文案。
         case 'blades': return `齐射 ${2 + n} 道`;
         case 'bladeHaste': return `出刀速度 +${n * 8}%`;
         case 'volley': return `每轮额外齐射 +${n} 道`;
@@ -325,9 +137,6 @@ export function cardEffect(key: string, lv: number): string {
         case 'crit': return `暴击 +${n * 3}%，爆伤 +${(n * 0.1).toFixed(1)}x`;
         case 'lifesteal': return `击杀回复 ${(n * 0.5).toFixed(1)}% 最大生命`;
         case 'execute': return n > 0 ? '血量低于 25% 直接斩杀' : '未获得';
-        case 'energy': return `大招能量获取 +${n * 8}%`;
-        case 'warcry': return `技能强度 +${n * 10}%`;
-        case 'chargeCore': return n > 0 ? '能量获取 +30%' : '未获得';
         case 'slow': return n > 0 ? `命中 ${Math.round((0.25 + 0.15 * (n - 1)) * 100)}% 减速 35%` : '未获得';
         case 'range': return `刀光射程 +${n * 8}%`;
         case 'frostBounce': return n > 0 ? '减速目标命中后弹射一次' : '未获得';
@@ -369,11 +178,8 @@ export function runItemEffect(key: string, lv: number): string {
 
 // 上一版局内卡被删/合并后，续战快照里的旧等级按这张表搬到新卡，避免丢等级
 export const LEGACY_CARD_MAP: Record<string, string> = {
-    hp: 'lifesteal',
-    regen: 'lifesteal',
-    critRate: 'crit',
-    haste: 'bladeHaste',
-    bounce: 'frostBounce',
+    warcry: 'rageExtend',
+    energy: 'holySwordCd',
 };
 
 // 卡等级清洗：只保留现存卡，旧卡等级迁移到新卡，同一目标取较高等级
@@ -394,8 +200,8 @@ export function sanitizeCardLevels(raw: any, maxOf?: (key: string) => number): R
     return out;
 }
 
-// 三选一：从技能池（全部可抽取卡）按权重不重复随机抽 count 张，不再按流派固定 2+1。
-export function pickCards(level: number, lvOf: (key: string) => number, _focus: School, count = 3,
+// 三选一：从全部可抽取卡中按权重不重复随机抽 count 张。
+export function pickCards(level: number, lvOf: (key: string) => number, count = 3,
     unlockBonus = 0, maxOf?: (key: string) => number): CardDef[] {
     const drawable = CARD_DEFS.filter(c => level + unlockBonus >= c.minLv
         && lvOf(c.key) < (maxOf ? maxOf(c.key) : c.maxLv));
@@ -414,17 +220,15 @@ export function pickCards(level: number, lvOf: (key: string) => number, _focus: 
     }
     return out;
 }
+// 刷新是否可能出现当前面板没有的新卡；过滤条件必须与 pickCards 保持一致。
+export function hasUnshownCards(level: number, lvOf: (key: string) => number, shownKeys: string[],
+    unlockBonus = 0, maxOf?: (key: string) => number): boolean {
+    const shown = new Set(shownKeys);
+    return CARD_DEFS.some(c => !shown.has(c.key)
+        && level + unlockBonus >= c.minLv
+        && lvOf(c.key) < (maxOf ? maxOf(c.key) : c.maxLv));
+}
 
-
-// ===== 旧觉醒条目：仅用于旧档返点与字段兼容 =====
-export const AWAKEN_UPGRADES: { key: string; name: string }[] = [
-    { key: 'haste', name: '疾风连斩' },
-    { key: 'haste2', name: '残影斩' },
-    { key: 'leech', name: '鲜血渴望' },
-    { key: 'leech2', name: '背水一战' },
-    { key: 'crit', name: '毁灭暴击' },
-    { key: 'crit2', name: '处决印记' },
-];
 
 // 升级经验：22 × 1.14^(等级-1)。1→2 约 22 杀，前期约 15~20 秒一级；
 // 25 分钟后经验需求指数抬升，升级明显放慢
@@ -442,23 +246,6 @@ export function xpForTier(tier: string): number {
         case 'elite': return 3;
         default: return 1;
     }
-}
-
-// ===== 旧「觉醒」等级：仅用于移除觉醒页时的一次性返点 =====
-// 返点按现行费用曲线逐级累加，1:1 折成军资，不再提供战斗属性。
-// 单条 0→100 约 3.1e12 点、6 条合计约 1.85e13 点。
-const AWAKEN_COST_GROWTH = 1.3085;
-export function awakenUpgradeCost(lv: number): number {
-    const n = Math.max(0, Math.floor(lv));
-    return Math.ceil(2 * Math.pow(AWAKEN_COST_GROWTH, n));
-}
-
-// 觉醒 0→lv 的累计应投入：按实际费用公式逐级累加（与返点口径一致）
-export function awakenSpentTotal(lv: number): number {
-    let sum = 0;
-    const n = Math.max(0, Math.floor(lv));
-    for (let i = 0; i < n; i++) sum += awakenUpgradeCost(i);
-    return sum;
 }
 
 // minDiff = 首次出现的难度；对外提示与图鉴统一读它，不再按“第几档”推算
@@ -545,7 +332,6 @@ export interface StageDef {
     durationSec: number;
     /** 每波小怪数量；普通关最后一波另加 1 精英，章末关另加指定 BOSS */
     waves: number[];
-    ticket: number;
     firstGold: number;
     repeatGold: number;
     firstAchv: number;
@@ -565,6 +351,15 @@ function stageRound50(n: number): number {
     return Math.max(0, Math.round(n / 50) * 50);
 }
 
+// 保留每关 100 波；普通怪每波 3–8 只，随关卡与波次缓慢增长。
+export function stageWaveMobCount(stageId: number, waveIndex: number): number {
+    const s = Math.max(1, Math.min(100, Math.floor(stageId)));
+    const w = Math.max(0, Math.min(99, Math.floor(waveIndex)));
+    return Math.max(3, Math.min(8, Math.round(
+        3 + 2.5 * (s - 1) / 99 + 2.5 * w / 99,
+    )));
+}
+
 export const STAGE_DEFS: StageDef[] = Array.from({ length: 100 }, (_, i) => {
     const id = i + 1;
     const chapter = Math.floor(i / 10) + 1;
@@ -574,7 +369,6 @@ export const STAGE_DEFS: StageDef[] = Array.from({ length: 100 }, (_, i) => {
     // 沿用原先每波的时间预算；奖励基数仍使用原时长，避免增加波数导致奖励膨胀。
     const durationSec = Math.ceil(rewardDurationSec * STAGE_WAVES_PER_STAGE / waveCount);
     const base = 300 * rewardDurationSec / 60 * (1 + 0.3 * (chapter - 1));
-    const ticket = stageRound50(base * Math.min(0.60, 1 / 3 + (chapter - 1) / 8));
     const repeatGold = stageRound50(base * (1 + (chapter - 1) / 6));
     return {
         id,
@@ -583,8 +377,7 @@ export const STAGE_DEFS: StageDef[] = Array.from({ length: 100 }, (_, i) => {
         difficulty: id,
         durationSec,
         waves: Array.from({ length: STAGE_WAVES_PER_STAGE }, (_, w) =>
-            6 + chapter + 2 * Math.min(w, waveCount - 1)),
-        ticket,
+            stageWaveMobCount(id, w)),
         firstGold: repeatGold * 2,
         repeatGold,
         firstAchv: chapter <= 3 ? [10, 15, 25][chapter - 1] : 25 + 5 * (chapter - 3),
@@ -594,6 +387,200 @@ export const STAGE_DEFS: StageDef[] = Array.from({ length: 100 }, (_, i) => {
 
 export function getStageDef(id: number): StageDef | null {
     return Number.isInteger(id) && id >= 1 && id <= STAGE_DEFS.length ? STAGE_DEFS[id - 1] : null;
+}
+
+// ===== 日常副本：宠物 / 技能 / BOSS，各三档难度，独立于百关主线 =====
+export type DungeonKind = 'pet' | 'skill' | 'boss';
+/** 教学样板副本的固定波次编队：元素取值为普通/快速/重甲怪 */
+export type DungeonWaveMob = 'normal' | 'fast' | 'tank';
+
+export interface DungeonDef {
+    id: number;
+    key: string;
+    kind: DungeonKind;
+    tier: number;
+    name: string;
+    desc: string;
+    difficulty: number;
+    /** 需要已通关的主线关卡；0 表示无主线门槛 */
+    unlockStage: number;
+    durationSec: number;
+    waves: number[];
+    /** 固定波次编队；未配置时沿用原随机出怪 */
+    fixedWaves?: DungeonWaveMob[][];
+    bossKey?: string;
+    firstGold: number;
+    repeatGold: number;
+    /** BOSS 副本的战魂数量；宠物/技能副本另有完整宠物与同名技能道具奖励 */
+    rewardAmount: number;
+    treasureReward: number;
+    color: string;
+    /** 副本详情页展示的试炼规则；未配置时沿用默认文案 */
+    ruleText?: string;
+}
+
+export const DUNGEON_DAILY_ATTEMPT_LIMIT = 5;
+
+const DUNGEON_KIND_RULES: Record<DungeonKind, {
+    name: string;
+    color: string;
+    desc: string[];
+    names: string[];
+    difficulty: number[];
+    unlockStage: number[];
+    waves: number[];
+    waveSize: number[];
+    duration: number[];
+    bossKeys: (string | undefined)[];
+    gold: number[];
+    reward: number[];
+    treasure: number[];
+    fixedWaves?: (DungeonWaveMob[][] | undefined)[];
+    ruleText?: (string | undefined)[];
+}> = {
+    pet: {
+        name: '宠物副本', color: '#D8B76A',
+        desc: ['清理躁动的兽栏，通关后可获得一只随机宠物。', '深入荒废兽穴，击败守栏首领，寻找新的战斗伙伴。', '击败兽王与它的亲卫；重复获得的宠物会转化为同名升星材料。'],
+        names: ['灰烬兽栏', '霜牙兽穴', '兽王围场'],
+        difficulty: [10, 28, 55], unlockStage: [0, 10, 30],
+        waves: [4, 5, 6], waveSize: [7, 9, 11], duration: [100, 120, 145],
+        bossKeys: ['elite_oathburn', 'elite_gapblade', 'elite_stormtongue'],
+        gold: [300, 800, 1600], reward: [10, 18, 28], treasure: [0, 0, 0],
+        fixedWaves: [
+            // 灰烬兽栏：4 波兽群 → 守关典狱长；第 2～4 波可点击断闸
+            [
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank'],
+            ],
+            // 霜牙兽穴：5 波兽群 → 守关驯兽师；第 2/4/5 波可点击寒晶
+            [
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank', 'tank'],
+            ],
+            // 兽王围场：6 波兽群 → 守关万兽祭司；第 2/4 波与首领战可点击战鼓
+            [
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'tank', 'tank'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank', 'tank'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank', 'tank', 'tank'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank', 'tank', 'tank', 'tank'],
+            ],
+        ],
+        ruleText: [
+            '4 波兽群 · 断闸机关 · 守关典狱长',
+            '5 波兽群 · 寒晶机关 · 守关驯兽师',
+            '6 波兽群 · 战鼓机关 · 守关万兽祭司',
+        ],
+    },
+    skill: {
+        name: '技能副本', color: '#8FC7A8',
+        desc: ['挑战演武场残影，通关获得同名技能道具，用于研习战斗精通。', '击败精英教官，获取更多同名技能并强化已装配技能。', '踏入禁武秘境，击败守关宗师，一次获得 3 个同名技能道具。'],
+        names: ['残影演武场', '精英试炼场', '禁武秘境'],
+        difficulty: [15, 34, 62], unlockStage: [0, 15, 40],
+        waves: [4, 5, 6], waveSize: [8, 10, 12], duration: [105, 125, 150],
+        bossKeys: ['elite_gapblade', 'elite_stormtongue', 'elite_bloodbind'],
+        gold: [360, 900, 1800], reward: [12, 20, 30], treasure: [0, 0, 0],
+        fixedWaves: [
+            // 残影演武场：4 波试炼 → 守关教官；第 2 波与首领战可点击剑冢
+            [
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank', 'tank'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank', 'tank'],
+            ],
+            // 精英试炼场：5 波试炼 → 守关宗师；精英出现与首次聚气时刷新试炼钟
+            [
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast', 'fast'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank', 'tank'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank', 'tank'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank', 'tank', 'tank', 'tank'],
+            ],
+            // 禁武秘境：6 波试炼 → 守关宗师；第 3/5 波与首领阶段刷新禁武碑
+            [
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast', 'fast', 'fast'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank', 'tank'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank', 'tank'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank', 'tank', 'tank', 'tank'],
+                ['normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'fast', 'fast', 'fast', 'fast', 'tank', 'tank', 'tank', 'tank', 'tank', 'tank'],
+            ],
+        ],
+        ruleText: [
+            '4 波试炼 · 剑冢机关 · 守关教官',
+            '5 波试炼 · 试炼钟机关 · 守关宗师',
+            '6 波试炼 · 禁武碑机关 · 守关宗师',
+        ],
+    },
+    boss: {
+        name: 'BOSS 副本', color: '#E17468',
+        desc: ['讨伐盘踞在焦土上的超级 BOSS。前 5 分钟它不会移动，狂暴后将逼近并处决你。', '更强的超级 BOSS 镇守巢穴；5 分钟内未能击杀，它会主动向人物走来。', '终焉灾祸拥有极高生命；若 5 分钟内无法将其击杀，贴近后将无人能挡。'],
+        names: ['首领猎场', '巨孽巢穴', '终焉王座'],
+        difficulty: [20, 45, 80], unlockStage: [0, 20, 50],
+        waves: [1, 1, 1], waveSize: [1, 1, 1], duration: [300, 300, 300],
+        bossKeys: ['super_lastember', 'super_lastember', 'super_lastember'],
+        gold: [500, 1200, 2400], reward: [20, 35, 55], treasure: [10, 15, 25],
+        ruleText: [
+            '猎场弩炮 ×3 · 5 分钟狂暴',
+            '巢穴卵囊 · 5 分钟狂暴',
+            '终焉符印 · 5 分钟狂暴',
+        ],
+    },
+};
+
+export const DUNGEON_KIND_ORDER: DungeonKind[] = ['pet', 'skill', 'boss'];
+
+// 三类副本均开放：宠物/技能副本产出对应碎片，BOSS 副本产出战魂。
+export function isDungeonKindEnabled(kind: DungeonKind): boolean {
+    return kind === 'pet' || kind === 'skill' || kind === 'boss';
+}
+
+export function dungeonKindName(kind: DungeonKind): string {
+    return DUNGEON_KIND_RULES[kind].name;
+}
+
+export const DUNGEON_DEFS: DungeonDef[] = DUNGEON_KIND_ORDER.reduce<DungeonDef[]>((out, kind) => {
+    const rule = DUNGEON_KIND_RULES[kind];
+    for (let i = 0; i < 3; i++) {
+        const tier = i + 1;
+        const repeatGold = rule.gold[i];
+        out.push({
+            id: 201 + out.length,
+            key: `${kind}_${tier}`,
+            kind,
+            tier,
+            name: rule.names[i],
+            desc: rule.desc[i],
+            difficulty: rule.difficulty[i],
+            unlockStage: rule.unlockStage[i],
+            durationSec: rule.duration[i],
+            waves: Array.from({ length: rule.waves[i] }, (_, w) => rule.waveSize[i] + w * 2),
+            fixedWaves: rule.fixedWaves?.[i],
+            bossKey: rule.bossKeys[i],
+            firstGold: repeatGold * 2,
+            repeatGold,
+            rewardAmount: rule.reward[i],
+            treasureReward: rule.treasure[i],
+            color: rule.color,
+            ruleText: rule.ruleText?.[i],
+        });
+    }
+    return out;
+}, []);
+
+export function getDungeonDef(idOrKey: number | string): DungeonDef | null {
+    if (typeof idOrKey === 'number') return DUNGEON_DEFS.find(d => d.id === idOrKey) || null;
+    return DUNGEON_DEFS.find(d => d.key === idOrKey) || null;
+}
+
+export function dungeonsOfKind(kind: DungeonKind): DungeonDef[] {
+    return DUNGEON_DEFS.filter(d => d.kind === kind);
 }
 
 export const WAVE_NAMES = ['普通适应', '快速突袭', '高血压进', '混编围攻'];

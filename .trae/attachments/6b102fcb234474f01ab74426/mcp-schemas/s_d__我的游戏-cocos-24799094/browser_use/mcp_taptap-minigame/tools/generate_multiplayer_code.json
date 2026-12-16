@@ -1,0 +1,8 @@
+{
+  "name": "generate_multiplayer_code",
+  "description": "🎯 One-click: Generate complete multiplayer files ready to save.\n\nGenerates:\n1. js/MultiplayerManager.js (complete template with comments)\n2. MULTIPLAYER_GUIDE.md (quick reference for project)\n\nReturns: File paths and contents, ready to save.\n\nUse when: User wants quick setup, or says \"generate multiplayer code/生成多人联机代码\".",
+  "arguments": {
+    "type": "object",
+    "properties": {}
+  }
+}

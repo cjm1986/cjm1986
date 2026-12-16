@@ -1,0 +1,8 @@
+{
+  "name": "get_code_template",
+  "description": "Get complete MultiplayerManager.js template (350+ lines).\n\nCore methods:\n- 📤 sendData(data) → Send your action to others\n- 📥 onDataReceived(data, fromId) → Receive others' actions\n- syncPosition(x, y) → Optimized position sync\n- init() → Returns playerId (MUST save it!)\n- matchRoom() → Match or create room\n\nFeatures: Built-in rate limiting (10/sec), field compatibility, offline fallback, change detection.\n\nCopy-paste ready. Use for ANY game type.",
+  "arguments": {
+    "type": "object",
+    "properties": {}
+  }
+}

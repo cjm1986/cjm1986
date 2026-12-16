@@ -13,11 +13,17 @@ CCEffect %{
         - blend: true
           blendSrc: src_alpha
           blendDst: one_minus_src_alpha
+          # alpha 通道不能再用 src_alpha 作源因子，否则透明帧缓冲上 Aout=As*As，
+          # 边缘颜色与透明度不匹配，会泛灰/发白；这里输出标准的 As + Adst*(1-As)。
+          blendSrcAlpha: one
           blendDstAlpha: one_minus_src_alpha
       rasterizerState:
         cullMode: none
       properties:
         alphaThreshold: { value: 0.01 }
+        # 裁切后 SpriteFrame 在原图中的 UV 范围 (u0, v0, u1, v1)
+        # 径向遮罩用它把 uv0 归一化到裁切区域，避免中心偏移
+        uvRect: { value: [0.0, 0.0, 1.0, 1.0] }
 }%
 
 CCProgram sprite-vs %{
@@ -50,20 +56,28 @@ CCProgram sprite-fs %{
   #pragma builtin(local)
   layout(set = 2, binding = 12) uniform sampler2D cc_spriteTexture;
 
+  uniform Constant {
+    vec4 uvRect;
+  };
+
   vec4 frag () {
     vec4 o = CCSampleWithAlphaSeparated(cc_spriteTexture, uv0);
     o *= color;
 
-    // uv0.y 向上；cy 改为从顶部向下的 0..1，和原版 Canvas 坐标一致
-    float cy = 1.0 - uv0.y;
-    vec2 p = vec2(uv0.x * 2.0 - 1.0, cy * 2.0 - 1.0);
+    // 把裁切后的实际采样区域归一化到 0..1，再计算径向遮罩
+    vec2 uv = (uv0 - uvRect.xy) / max(uvRect.zw - uvRect.xy, vec2(0.0001));
+
+    // uv.y 向上；cy 改为从顶部向下的 0..1，和原版 Canvas 坐标一致
+    float cy = 1.0 - uv.y;
+    vec2 p = vec2(uv.x * 2.0 - 1.0, cy * 2.0 - 1.0);
     float r = length(p);
 
-    // 与原版一致的径向 alpha：0-0.58 不透明，0.82 为 0.6，1.0 完全透明
+    // 径向 alpha：0-0.58 不透明，0.82 仅保留 0.32，1.0 完全透明。
+    // 外围残留 alpha 过高会让 JPG 里的亮烟雾在黑底上形成一圈灰雾。
     float a;
     if (r <= 0.58) a = 1.0;
-    else if (r <= 0.82) a = mix(1.0, 0.6, (r - 0.58) / 0.24);
-    else a = mix(0.6, 0.0, clamp((r - 0.82) / 0.18, 0.0, 1.0));
+    else if (r <= 0.82) a = mix(1.0, 0.32, (r - 0.58) / 0.24);
+    else a = mix(0.32, 0.0, clamp((r - 0.82) / 0.18, 0.0, 1.0));
 
     // 外围暗矿洞背景淡出（保护腿部与下摆）
     bool legGuard = (abs(p.x) < 0.28 && p.y > 0.35);
@@ -71,14 +85,19 @@ CCProgram sprite-fs %{
       float lum = dot(o.rgb, vec3(0.2126, 0.7152, 0.0722));
       float edge = clamp((r - 0.4) / 0.45, 0.0, 1.0);
       float dark = clamp((0.3333 - lum) / 0.3333, 0.0, 1.0);
-      a *= 1.0 - edge * dark * 0.85;
+      a *= 1.0 - edge * dark * 0.60;
     }
 
-    // 顶部提亮、底部压暗，让平面立绘有体积感
+    // 顶部提亮、底部轻微压暗，让平面立绘有体积感；0.85 避免腿部过暗
     float f = cy < 0.45
       ? mix(1.10, 1.0, cy / 0.45)
-      : mix(1.0, 0.66, (cy - 0.45) / 0.55);
+      : mix(1.0, 0.85, (cy - 0.45) / 0.55);
     o.rgb *= f;
+
+    // 淡出区颜色随 alpha 一起向黑底沉降，避免“低 alpha + 高亮 RGB”的灰白发边。
+    // 只在 r>0.6 的外围生效，人物主体和脸部不受影响。
+    float edgeFade = smoothstep(0.60, 1.0, r);
+    o.rgb *= mix(1.0, a, edgeFade * 0.9);
     o.a *= a;
 
     ALPHA_TEST(o);

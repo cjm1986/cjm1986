@@ -1,0 +1,8 @@
+{
+  "name": "complete_oauth_authorization",
+  "description": "[Auth] Complete OAuth authorization after user has scanned QR code. Call this after user confirms they have completed authorization in browser. This tool will poll for the authorization result and save the token.",
+  "arguments": {
+    "type": "object",
+    "properties": {}
+  }
+}

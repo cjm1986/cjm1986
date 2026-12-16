@@ -1,0 +1,8 @@
+{
+  "name": "create_developer",
+  "description": "Create a new unverified developer identity on TapTap platform. Use this when user wants to create a new developer account.",
+  "arguments": {
+    "type": "object",
+    "properties": {}
+  }
+}

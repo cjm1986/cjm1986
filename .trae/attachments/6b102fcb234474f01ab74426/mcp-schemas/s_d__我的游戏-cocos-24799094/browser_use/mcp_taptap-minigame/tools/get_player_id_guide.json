@@ -1,0 +1,8 @@
+{
+  "name": "get_player_id_guide",
+  "description": "🔑 Get Player ID usage guide: how to get local player ID from connect(), check \"is this me?\", handle field name differences (fromPlayerId/playerId/id). Use when implementing player identification logic or debugging player-related issues.",
+  "arguments": {
+    "type": "object",
+    "properties": {}
+  }
+}

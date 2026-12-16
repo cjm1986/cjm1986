@@ -7,7 +7,7 @@ export const SFX_FILES: Record<string, string> = {
     slash: 'sfx/slash',     // 挥砍（刀光出鞘/破空）
     hit: 'sfx/hit',         // 命中小怪
     kill: 'sfx/kill',       // 击杀
-    ult: 'sfx/ult',         // 大招释放
+    ult: 'sfx/ult',         // 圣剑释放
     click: 'sfx/click',     // 按钮点击
     upgrade: 'sfx/upgrade', // 升级成功
 };

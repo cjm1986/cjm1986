@@ -1,0 +1,21 @@
+{
+  "name": "upload_image",
+  "description": "Upload an image to TapTap server and get a URL. Use this to upload icon, banner, or screenshots before calling update_app_info. Accepts either a local file path or base64 encoded image data.",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "filePath": {
+        "type": "string",
+        "description": "Local file path to the image (relative to workspace or absolute). Supports JPG, PNG, GIF, WebP."
+      },
+      "base64Data": {
+        "type": "string",
+        "description": "Base64 encoded image data. Can include data URL prefix (e.g., \"data:image/png;base64,...\") or be raw base64 string."
+      },
+      "filename": {
+        "type": "string",
+        "description": "Optional filename for the uploaded image. If not provided, will be derived from filePath or default to \"image.png\"."
+      }
+    }
+  }
+}

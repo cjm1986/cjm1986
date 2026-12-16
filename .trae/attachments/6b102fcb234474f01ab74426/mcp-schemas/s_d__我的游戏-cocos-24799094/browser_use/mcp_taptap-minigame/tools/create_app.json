@@ -1,0 +1,21 @@
+{
+  "name": "create_app",
+  "description": "Create a new app/game on TapTap platform. **The newly created app will be automatically selected** - no need to call select_app afterwards. Use this when user wants to create a new app.",
+  "arguments": {
+    "type": "object",
+    "properties": {
+      "developerId": {
+        "type": "number",
+        "description": "The developer id of the app. Leave empty if the user has not specified a particular ID"
+      },
+      "appName": {
+        "type": "string",
+        "description": "The name of the app"
+      },
+      "genre": {
+        "type": "string",
+        "description": "Game genre (e.g. rpg, casual, action, strategy, simulation, etc.)"
+      }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "get_sync_strategy",
+  "description": "🎮 Get synchronization strategy guide for joystick/WASD controls and click-based movement. Includes timer-based sync pattern (100ms interval) and change detection. Use when implementing position synchronization or continuous input handling.",
+  "arguments": {
+    "type": "object",
+    "properties": {}
+  }
+}
