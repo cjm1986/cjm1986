@@ -52,7 +52,7 @@ import { BattleScene } from './battle/battleScene';
 import type { BattleSceneHost } from './battle/battleScene';
 
 import {
-    BATTLE_BOTTOM_LIFT, BATTLE_ITEM_SIGILS, BATTLE_TOP_GAP, BattleResult, BG_THEMES, BITE_INTERVAL_MS, BITE_WINDUP_MS, BLADE_HIT_DAMAGE, BladeWave, Blood, BLOOD_MAX, Boss, BOSS_TEMP_TINT, BossClawFx, BossTier, BOTTOM_RAIL_H, CHARGE_DASH_MS, CHARGE_DASH_SPEED, CHARGE_RECOVER_MS, CHARGE_TRIGGER_DIST, CHARGE_WINDUP_MS, Chest, CHEST_MAX, CONTACT_CAP_MULT, CONTACT_HP_CAP_RATIO, DARK_MOB_ART_ENABLED, DARK_MOB_HEIGHT, DEATH_ANIM_MAX, DeathAnim, DIFF_ATK_GROWTH, DIFF_GROWTH, DUNGEON_BOSS_ENRAGE_SEC, DUNGEON_GATE_STUN_MS, DungeonMechanic, DungeonMechanicKind, FLOAT_MAX, FloatText, GROUND_Y, HERO_RATIO, HERO_RING_CY, HERO_RING_LW_CORE, HERO_RING_LW_GLOW, HERO_RING_LW_MID, HERO_RING_R, HP_GROWTH_BONUS_PER_5, HP_GROWTH_PER_LEVEL, HUD_BANNER_BLOCK_H, HUD_TOP_LIFT, HUNT_BALLISTA_MAX_CHARGE, HUNT_STOMP_DAMAGE_RATIO, HUNT_STOMP_INTERRUPT_STAGGER_MS, HUNT_STOMP_WINDUP_MS, K, LANE_MARGIN, LEARNED_SKILL_DOWN, LEARNED_SKILL_ROW_STEP, MOB_ART_SCALE, MOB_BEHAVIOR_CAP, MOB_BEHAVIOR_SCALE, MOB_BEHAVIOR_TINT, MOB_FOOT_ANCHOR, MOB_HARD_CAP, MOB_NODE_POOL_MAX, MOB_NORMAL_BY_KIND, MOB_NORMAL_EXTRA_RATE, MOB_TIER_ATK, MOB_TIER_HP, MOB_TIER_KILLS, MOB_TIER_SCALE, MOB_TIER_SETS, MOB_TIER_WEIGHT, MobBehavior, MobProjectile, Monster, MONSTER_ENTRY_DROP, PLACEHOLDER_BODY, PROJ_HARD_CAP, PROJ_HIT_R, PROJ_SPEED, RAGE_ICON_TRIM, RAGE_WAVE_SCALE, REVIVE_CLEAR_RATIO, RUN_CARD_REROLL_COST, SEPARATE_CELL, SEPARATE_VERTICAL_RATIO, Shock, SHOOTER_INTERVAL_MS, SHOOTER_STANDOFF, SKILL_BTN_DROP, SKILL_CHEST_MAX, SKILL_ICON_CY, SKILL_ICON_D, SKILL_RING_PAD, SkillChest, SKIN_HEAD_CROP, SKIN_SLASH_ALIGN, SLOW_RATIO, Spark, SPAWN_ALPHA_MIN, SPAWN_GUARD_ELITE_MS, SPAWN_GUARD_MOB_MS, SPEED_LABELS, SPEED_TIERS, SPLIT_CHILD_HP, SPLIT_CHILD_SCALE, StageBattleConfig, ULT_ICON_TRIM, ULT_WAVE_SCALE, WAVE_ACTIVE_MAX, WaveRewardToast, WEAPON_ANCHOR_Y, WEAPON_FIRST_DELAY_MS, WEAPON_LEN, WEAPON_SKILL_DAMAGE_MULT,
+    BATTLE_BOTTOM_LIFT, BATTLE_ITEM_SIGILS, BATTLE_TOP_GAP, BattleResult, BG_THEMES, BITE_INTERVAL_MS, BITE_WINDUP_MS, BLADE_HIT_DAMAGE, BladeWave, Blood, BLOOD_MAX, Boss, BOSS_TEMP_TINT, BossClawFx, BossTier, BOTTOM_RAIL_H, CHARGE_DASH_MS, CHARGE_DASH_SPEED, CHARGE_RECOVER_MS, CHARGE_TRIGGER_DIST, CHARGE_WINDUP_MS, Chest, CHEST_MAX, CONTACT_CAP_MULT, CONTACT_HP_CAP_RATIO, DARK_MOB_ART_ENABLED, DARK_MOB_HEIGHT, DEATH_ANIM_MAX, DeathAnim, DIFF_ATK_GROWTH, DIFF_GROWTH, DUNGEON_BOSS_ENRAGE_SEC, DUNGEON_GATE_STUN_MS, DungeonMechanic, DungeonMechanicKind, FLOAT_MAX, FloatText, GROUND_Y, HERO_PORTRAIT_LIFT, HERO_RATIO, HERO_RING_CY, HERO_RING_LW_CORE, HERO_RING_LW_GLOW, HERO_RING_LW_MID, HERO_RING_R, HP_GROWTH_BONUS_PER_5, HP_GROWTH_PER_LEVEL, HUD_BANNER_BLOCK_H, HUD_TOP_LIFT, HUNT_BALLISTA_MAX_CHARGE, HUNT_STOMP_DAMAGE_RATIO, HUNT_STOMP_INTERRUPT_STAGGER_MS, HUNT_STOMP_WINDUP_MS, K, LANE_MARGIN, LEARNED_SKILL_DOWN, LEARNED_SKILL_ROW_STEP, MOB_ART_SCALE, MOB_BEHAVIOR_CAP, MOB_BEHAVIOR_SCALE, MOB_BEHAVIOR_TINT, MOB_FOOT_ANCHOR, MOB_HARD_CAP, MOB_NODE_POOL_MAX, MOB_NORMAL_BY_KIND, MOB_NORMAL_EXTRA_RATE, MOB_TIER_ATK, MOB_TIER_HP, MOB_TIER_KILLS, MOB_TIER_SCALE, MOB_TIER_SETS, MOB_TIER_WEIGHT, MobBehavior, MobProjectile, Monster, MONSTER_ENTRY_DROP, PLACEHOLDER_BODY, PROJ_HARD_CAP, PROJ_HIT_R, PROJ_SPEED, RAGE_ICON_TRIM, RAGE_WAVE_SCALE, REVIVE_CLEAR_RATIO, RUN_CARD_REROLL_COST, SEPARATE_CELL, SEPARATE_VERTICAL_RATIO, Shock, SHOOTER_INTERVAL_MS, SHOOTER_STANDOFF, SKILL_BTN_DROP, SKILL_CHEST_MAX, SKILL_ICON_CY, SKILL_ICON_D, SKILL_RING_PAD, SkillChest, SKIN_HEAD_CROP, SKIN_SLASH_ALIGN, SLOW_RATIO, Spark, SPAWN_ALPHA_MIN, SPAWN_GUARD_ELITE_MS, SPAWN_GUARD_MOB_MS, SPEED_LABELS, SPEED_TIERS, SPLIT_CHILD_HP, SPLIT_CHILD_SCALE, StageBattleConfig, ULT_ICON_TRIM, ULT_WAVE_SCALE, WAVE_ACTIVE_MAX, WaveRewardToast, WEAPON_ANCHOR_Y, WEAPON_FIRST_DELAY_MS, WEAPON_LEN, WEAPON_SKILL_DAMAGE_MULT,
 } from './battle/battleTypes';
 export * from './battle/battleTypes';
 
@@ -379,7 +379,10 @@ export class Battle {
         this.gruntFrames = sliceAtlas(this.sf('atlas/goblin_grunt'), 8, 5);
         // 16 套怪物行走图：全部 3 列 × 4 行（down/left/right/up），只有行走段；
         // 实测有瑕疵的朝向行不参与切图，出场统一取 down 行（#0-2）
-        for (const k of Object.keys(MOB_TIER_SETS).reduce<string[]>((a, t) => a.concat(MOB_TIER_SETS[t]), [])) {
+        // 同名图集只切一次（mini 档借用精英图集，不能再去找不存在的 atlas/mob_mini）
+        const mobSetNames = Array.from(new Set(
+            Object.keys(MOB_TIER_SETS).reduce<string[]>((a, t) => a.concat(MOB_TIER_SETS[t]), [])));
+        for (const k of mobSetNames) {
             this.mobFrames[k] = sliceAtlas(this.sf(`atlas/mob_${k}`), 3, 4);
         }
         for (const k of ['oathburn', 'gapblade', 'stormtongue', 'bloodbind', 'ashcrown']) {
@@ -405,18 +408,19 @@ export class Battle {
         avatarMask.type = Mask.Type.GRAPHICS_ELLIPSE;
         this.avatarNode = avatar;
         // 当前皮肤立绘只取头部：头顶到下巴约占圆环内高六成半，脸完整、左右居中
-        const portrait = this.sf(`skin/${skin}`) || this.sf('skin/default');
+        // 主角形象固定使用公共立绘；皮肤只保留武器、特效与背景变化，不再替换头像。
+        const heroPortrait = this.sf('hero/main');
+        const portrait = heroPortrait || this.sf(`skin/${skin}`) || this.sf('skin/default');
         const iw = portrait && portrait.rect.width > 0 ? portrait.rect.width : 750;
         const ih = portrait && portrait.rect.height > 0 ? portrait.rect.height : 1000;
-        const crop = SKIN_HEAD_CROP[skin] || SKIN_HEAD_CROP.default;
+        const crop = heroPortrait ? SKIN_HEAD_CROP.hero! : (SKIN_HEAD_CROP[skin] || SKIN_HEAD_CROP.default);
         const headFrac = Math.max(0.08, crop.chin - crop.top);
-        const headPx = AVATAR_D * 0.65;
+        const headPx = AVATAR_D * 0.70;
         const scale = headPx / (ih * headFrac);
         const pw = Math.round(iw * scale);
         const ph = Math.round(ih * scale);
-        // 按实际最高发梢定位：头顶距圆环内沿留 3px；本次只把人物图下移 2px（遮罩/圆环不动），
-        // 下移会增大头顶余量（3→5px），不会裁到发梢，先做小步供确认
-        const portraitY = Math.round(AVATAR_D / 2 - 3 - ph * (0.5 - crop.hair)) - 2;
+        // 按实际最高发梢定位：头顶距圆环内沿留 3px；人物整体不再额外下移。
+        const portraitY = Math.round(AVATAR_D / 2 - 3 - ph * (0.5 - crop.hair));
         // 不再套柔边/暗角材质：圆内只保留人物图本身，避免半透明重影
         this.playerSprite = mkSprite(avatar, portrait, 0, portraitY, pw, ph);
         if (this.fxEffect) {
@@ -590,7 +594,7 @@ export class Battle {
         this.runAdReviveBossKill = false;
         this.runLowHpBossKill = false;
         this.player.x = this.W / 2;
-        this.player.y = GROUND_Y + BATTLE_BOTTOM_LIFT + this.battleStageLift();
+        this.player.y = GROUND_Y + BATTLE_BOTTOM_LIFT + HERO_PORTRAIT_LIFT + this.battleStageLift();
         this.playerHP = this.playerMaxHP();
         this.petCombat.start(save.petSlots);
         this.sceneSys.updateCamera();

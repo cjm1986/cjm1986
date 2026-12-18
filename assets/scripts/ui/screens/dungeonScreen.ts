@@ -493,12 +493,15 @@ export class DungeonScreen {
         } catch (e) {
             // 战斗构造异常：回滚账目与体力，清掉半成品战斗层，避免本会话永久 busy
             console.error('[battle] 关卡启动失败', e);
+            // 预览环境看不到控制台时，把错误摘要留在页面上并落一份到 localStorage 方便排查
+            const detail = e instanceof Error ? `${e.message}` : String(e);
+            try { localStorage.setItem('__lastBattleError', `${detail}\n${(e as Error)?.stack || ''}`); } catch { /* 忽略存储异常 */ }
             if (attemptId) rollbackStageAttempt(attemptId);
             if (charged) refundStaminaForRun();
             const leftover = this.host.root && this.host.root.isValid ? this.host.root.getChildByName('Battle') : null;
             if (leftover && leftover.isValid) leftover.destroy();
             this.host.battle = null;
-            this.host.toast('战斗启动失败，已退还体力');
+            this.host.toast(`战斗启动失败：${detail.slice(0, 40)}`);
             this.host.showMenu();
         } finally {
             this.host.stageStarting = false;
