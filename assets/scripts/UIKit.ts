@@ -1,5 +1,5 @@
 import {
-    BlockInputEvents, Color, EventTouch, Graphics, Label, Layers, Node, Rect, Size, Sprite, SpriteFrame,
+    BlockInputEvents, Color, EventTouch, Graphics, Label, LabelOutline, Layers, Node, Rect, Size, Sprite, SpriteFrame,
     UIOpacity, UITransform, Vec2, Vec3, tween, view
 } from 'cc';
 import { audioMgr } from './AudioMgr';
@@ -237,7 +237,7 @@ export type SigilKind = 'sword' | 'shield' | 'attackBlade' | 'heartPlus' | 'hast
 // ===== 统一图标语义表：每个功能只对应一个图标，调用处不再自行挑图形 =====
 export type IconKey =
     | 'rank' | 'growth' | 'mail' | 'signin' | 'idle' | 'settings'
-    | 'shop' | 'gacha' | 'pet' | 'skill' | 'battle' | 'skins' | 'dungeon'
+    | 'shop' | 'gacha' | 'pet' | 'skill' | 'battle' | 'skins' | 'dungeon' | 'share'
     | 'gold' | 'stamina' | 'treasure'
     | 'attack' | 'hp' | 'haste' | 'lifesteal' | 'critRate' | 'critDamage';
 
@@ -248,6 +248,7 @@ export const ICON_SIGIL: Record<IconKey, SigilKind> = {
     signin: 'calendar',
     idle: 'hourglass',
     settings: 'gear',
+    share: 'arrow',
     shop: 'coin',
     gacha: 'crown',
     pet: 'paw',
@@ -331,7 +332,7 @@ export function mkIcon(parent: Node, key: IconKey, x: number, y: number, size: n
 
 // 统一的程序化线性纹章；不使用 emoji，避免不同平台字形不一致。
 export function mkSigil(parent: Node, kind: SigilKind, x: number, y: number, size: number,
-    color = '#F2C66D', alpha = 255): Node {
+    color: string = CHAIN.gold, alpha = 255): Node {
     const n = mkNode(parent, `Sigil_${kind}`, x, y, size, size);
     const g = n.addComponent(Graphics);
     const s = size / 48;
@@ -597,7 +598,7 @@ export function mkSigil(parent: Node, kind: SigilKind, x: number, y: number, siz
     return n;
 }
 
-export function mkDivider(parent: Node, x: number, y: number, w: number, color = '#8A6A2E'): Node {
+export function mkDivider(parent: Node, x: number, y: number, w: number, color: string = METAL.edge): Node {
     const n = mkNode(parent, 'OrnateDivider', x, y, w, 12);
     const g = n.addComponent(Graphics);
     g.lineWidth = 1;
@@ -608,6 +609,38 @@ export function mkDivider(parent: Node, x: number, y: number, w: number, color =
     g.moveTo(0, 5); g.lineTo(6, 0); g.lineTo(0, -5); g.lineTo(-6, 0); g.close(); g.fill();
     g.fillColor = uiHex(color, 190);
     g.circle(-20, 0, 1.6); g.circle(20, 0, 1.6); g.fill();
+    return n;
+}
+
+// 全屏遮罩改为四周渐暗的暗角：中心战场完全不压暗，仍拦截点击。
+// 用于暂停、清档确认、抽奖结果、结算等原本铺全屏半透明底的场景。
+export function mkScrim(parent: Node, w: number, h: number, opt: { edgeAlpha?: number; depth?: number; centerAlpha?: number } = {}): Node {
+    const n = mkNode(parent, 'Scrim', 0, 0, w, h);
+    const g = n.addComponent(Graphics);
+    const edgeAlpha = opt.edgeAlpha ?? 150;
+    const depth = Math.max(60, opt.depth ?? 140);
+    const steps = 8;
+    const band = depth / steps;
+    for (let i = 0; i < steps; i++) {
+        const a = Math.round(edgeAlpha * Math.pow((i + 1) / steps, 2) * 0.6);
+        if (a <= 0) continue;
+        g.fillColor = new Color(11, 7, 7, a);
+        // 上
+        g.rect(-w / 2, h / 2 - (i + 1) * band, w, band + 0.5);
+        // 下
+        g.rect(-w / 2, -h / 2 + i * band, w, band + 0.5);
+        g.fill();
+        // 左右
+        g.rect(-w / 2 + i * band, -h / 2 + depth, band + 0.5, h - depth * 2);
+        g.rect(w / 2 - (i + 1) * band, -h / 2 + depth, band + 0.5, h - depth * 2);
+        g.fill();
+    }
+    const centerAlpha = opt.centerAlpha ?? 40;
+    if (centerAlpha > 0) {
+        g.fillColor = new Color(11, 7, 7, centerAlpha);
+        panelPath(g, w, h, 0);
+        g.fill();
+    }
     return n;
 }
 
@@ -639,9 +672,15 @@ export function mkLabel(
     const lb = n.addComponent(Label);
     lb.string = text;
     lb.fontSize = fontSize;
-    lb.lineHeight = opt.lineHeight || Math.round(fontSize * 1.32);
+    lb.lineHeight = opt.lineHeight || Math.round(fontSize * 1.35);
     lb.color = opt.rawColor ? hex(color) : uiHex(color);
     lb.isBold = !!opt.bold;
+    // 压在立绘/战场上的文字需要一层暗描边才不糊；此前参数声明了但没生效。
+    if (opt.outline) {
+        const ol = n.addComponent(LabelOutline);
+        ol.color = hex('#0B0707');
+        ol.width = 1.5;
+    }
     lb.horizontalAlign = opt.align === 'left' ? Label.HorizontalAlign.LEFT
         : opt.align === 'right' ? Label.HorizontalAlign.RIGHT : Label.HorizontalAlign.CENTER;
     lb.verticalAlign = Label.VerticalAlign.CENTER;
@@ -679,29 +718,41 @@ export type SkillIconSize = typeof SKILL_ICON_SIZE[keyof typeof SKILL_ICON_SIZE]
 // 原素材均为 192×192，但外框位置不同。这里按原图坐标裁掉外围差异，
 // 使技能图标在相同显示尺寸下，边框和主体的视觉大小保持一致。
 const SKILL_ART_INSET: Readonly<Record<string, number>> = {
+    // 新版 256×256 图标四周留白 6/6/6/3，统一内缩 3px；
+    // 未接入新图的旧卡仍沿用旧 JPG 的实测内缩。
     attack: 3,
     bladeHaste: 23,
+    bladeEcho: 3,
     blades: 3,
     cardLifesteal: 4,
-    chargeCore: 11,
+    chargeCore: 3,
     crit: 29,
     critDamage: 25,
     critRate: 3,
-    energy: 4,
+    energy: 3,
     execute: 4,
-    frostBounce: 24,
+    frostBounce: 3,
     haste: 13,
-    holySwordCd: 4,
+    holyJudge: 3,
+    holySwordCd: 3,
+    holyVerdict: 3,
     hp: 3,
     lifesteal: 26,
+    petCommand: 3,
+    petFrenzy: 3,
+    petSymbiosis: 3,
     pierce: 3,
-    pierceMastery: 6,
-    rageExtend: 28,
+    pierceMastery: 3,
+    rageAftermath: 3,
+    rageExtend: 3,
+    rageFrenzy: 3,
     range: 3,
-    slow: 25,
-    volley: 6,
+    slow: 3,
+    staticCling: 3,
+    staticIgnite: 3,
+    volley: 3,
     warcry: 4,
-    width: 2,
+    width: 3,
 };
 const skillIconFrameCache = new WeakMap<SpriteFrame, Map<number, SpriteFrame>>();
 
@@ -912,6 +963,8 @@ export interface CardOpt {
     stroke?: string;
     strokeWidth?: number;
     radius?: number;
+    /** 材质层级：modal=弹窗机身 / card=标准卡 / well=内嵌槽 / chip=芯片 */
+    level?: 'modal' | 'card' | 'well' | 'chip';
     /** 内发光颜色 */
     glow?: string;
     glowAlpha?: number;
@@ -921,13 +974,23 @@ export interface CardOpt {
 }
 
 // 分层卡片：外阴影 + 底色 + 上部高光 + 内发光描边 + 左侧强调条
+// level 统一材质层级与切角：modal 14 / card 10 / well 6 / chip 6，调用点不再各传一套。
 export function mkCard(parent: Node, x: number, y: number, w: number, h: number, opt: CardOpt = {}): Node {
     const n = mkNode(parent, 'Card', x, y, w, h);
     const g = n.addComponent(Graphics);
-    const r = Math.max(0, opt.radius === undefined ? 10 : opt.radius);
-    const cut = opt.radius !== undefined ? r : Math.min(12, Math.max(5, r));
-    const fill = opt.fill || '#141216';
-    if (opt.shadow !== false) {
+    const level = opt.level;
+    const cutOf = (): number => {
+        if (level === 'modal') return CUT.modal;
+        if (level === 'card') return CUT.card;
+        if (level === 'well' || level === 'chip') return CUT.chip;
+        return opt.radius !== undefined
+            ? Math.max(0, opt.radius)
+            : CUT.card;
+    };
+    const cut = cutOf();
+    const fill = opt.fill || (level === 'well' ? METAL.well : UI.card);
+    const shadow = opt.shadow === undefined ? level === 'modal' : opt.shadow;
+    if (shadow) {
         g.fillColor = new Color(0, 0, 0, 92);
         panelPath(g, w - 4, h, cut, 2, -5);
         g.fill();
@@ -999,17 +1062,17 @@ export function mkBar(parent: Node, x: number, y: number, w: number, h: number, 
     const g = n.addComponent(Graphics);
     const r = h / 2;
     const k = Math.max(0, Math.min(1, Number(ratio) || 0));
-    g.fillColor = uiHex(opt.track || '#3A3020');
+    g.fillColor = uiHex(opt.track || METAL.well);
     g.roundRect(-w / 2, -h / 2, w, h, r);
     g.fill();
     g.lineWidth = 1;
-    g.strokeColor = uiHex('#8A6A2E', 190);
+    g.strokeColor = uiHex(METAL.edgeSoft, 190);
     g.roundRect(-w / 2, -h / 2, w, h, r);
     g.stroke();
     if (k > 0) {
         const fw = Math.max(h, k * w);
-        const from = uiHex(opt.from || '#8B0000');
-        const to = uiHex(opt.to || '#FFC857');
+        const from = uiHex(opt.from || CHAIN.dark);
+        const to = uiHex(opt.to || CHAIN.gold);
         const left = -w / 2;
         // 左右两端用圆做圆角，中段按 20 段插值，形成真正的横向渐变
         g.fillColor = from;
@@ -1082,24 +1145,53 @@ export interface UITheme {
     pattern: 'grid' | 'hatch' | 'runes';
 }
 
-// 同一套暗色骨架，不同系统只替换副色、纹章与底纹，避免所有页面都像同一张面板。
+// ===== 界面统一令牌（唯一真源）：页面只引用令牌，不再写裸色值 =====
+export const TYPE = {
+    display: 48, h1: 40, h2: 32, h3: 26,
+    bodyL: 22, body: 20, bodyS: 18,
+    caption: 16, micro: 14, tiny: 12,
+} as const;
+
+export const CUT = { modal: 14, card: 10, chip: 6, tag: 4 } as const;
+
+export const SPACE = { gutter: 32, panel: 24, gap: 12, gapL: 16, section: 32 } as const;
+
+export const METAL = {
+    base: '#170E0D', raised: '#2A1512', well: '#0B0707',
+    edge: '#7E352B', edgeSoft: '#5A3A2E',
+    hi: '#FFD0A0', hiSoft: '#F5E7DC',
+} as const;
+
+// 金属金只用于锁链/铆钉/图标立体层，不用于正文与按钮文字
+export const CHAIN = {
+    gold: '#E0A25E', hi: '#FFD0A0', dark: '#5A3A22', hole: '#0B0707',
+} as const;
+
+export const STATE = {
+    success: '#9BD46B', danger: '#F08A68', dangerDeep: '#A83A2B',
+    gem: '#79BFE4', relic: '#C9A6FF', pet: '#E0A25E',
+    plusFill: '#2E6B52', plusStroke: '#8FD3AE',
+} as const;
+
+// 同一套暗色骨架：主线页面保留暖金，功能页用克制的语义色做方位区分。
+// accent 只影响页头标题/纹章与页签选中态；按钮与资源徽章仍统一 UI.gold，不破坏整体风格。
 export const UI_THEMES: Record<string, UITheme> = {
     default: { accent: UI.gold, deep: UI.goldDeep, surface: '#130C0B', sigil: 'sword', pattern: 'hatch' },
-    mode: { accent: '#E68C62', deep: '#7E352B', surface: '#170E0D', sigil: 'sword', pattern: 'hatch' },
-    stage: { accent: '#D99672', deep: '#6D3B30', surface: '#120C0B', sigil: 'crown', pattern: 'hatch' },
-    talent: { accent: '#E58961', deep: '#7E352B', surface: '#1A0F0D', sigil: 'shield', pattern: 'hatch' },
-    codex: { accent: '#D49473', deep: '#66382F', surface: '#160D0C', sigil: 'book', pattern: 'runes' },
-    boss: { accent: '#F0835F', deep: '#8D3F32', surface: '#1A0B0A', sigil: 'skull', pattern: 'hatch' },
-    achievements: { accent: '#E79F68', deep: '#7D4A31', surface: '#1A100C', sigil: 'trophy', pattern: 'hatch' },
-    shop: { accent: '#D79369', deep: '#68402F', surface: '#170F0C', sigil: 'coin', pattern: 'runes' },
-    leaderboard: { accent: '#E79F68', deep: '#7D4A31', surface: '#180F0D', sigil: 'trophy', pattern: 'hatch' },
-    skins: { accent: '#D99598', deep: '#693D48', surface: '#180D10', sigil: 'crown', pattern: 'runes' },
-    settings: { accent: '#BE9D8C', deep: '#5D453D', surface: '#140E0D', sigil: 'shield', pattern: 'hatch' },
-    privacy: { accent: '#BFA38C', deep: '#5A4638', surface: '#130F0C', sigil: 'lock', pattern: 'hatch' },
-    history: { accent: '#C99E85', deep: '#633D32', surface: '#150D0C', sigil: 'book', pattern: 'hatch' },
+    mode: { accent: UI.gold, deep: UI.goldDeep, surface: '#170E0D', sigil: 'sword', pattern: 'hatch' },
+    stage: { accent: UI.gold, deep: UI.goldDeep, surface: '#120C0B', sigil: 'crown', pattern: 'hatch' },
+    talent: { accent: STATE.success, deep: '#3B5C2C', surface: '#15140D', sigil: 'shield', pattern: 'hatch' },
+    codex: { accent: STATE.relic, deep: '#4A3568', surface: '#140F16', sigil: 'book', pattern: 'runes' },
+    boss: { accent: STATE.danger, deep: '#6E3026', surface: '#1A0B0A', sigil: 'skull', pattern: 'hatch' },
+    achievements: { accent: '#FFC857', deep: '#7A5A1E', surface: '#1A1409', sigil: 'trophy', pattern: 'hatch' },
+    shop: { accent: STATE.gem, deep: '#2C556B', surface: '#0F1518', sigil: 'coin', pattern: 'runes' },
+    leaderboard: { accent: CHAIN.gold, deep: '#6B4A24', surface: '#180F0D', sigil: 'trophy', pattern: 'hatch' },
+    skins: { accent: '#D98AA0', deep: '#6B3546', surface: '#180D10', sigil: 'sword', pattern: 'runes' },
+    settings: { accent: UI.gold, deep: UI.goldDeep, surface: '#140E0D', sigil: 'shield', pattern: 'hatch' },
+    privacy: { accent: UI.gold, deep: UI.goldDeep, surface: '#130F0C', sigil: 'lock', pattern: 'hatch' },
+    history: { accent: UI.gold, deep: UI.goldDeep, surface: '#150D0C', sigil: 'book', pattern: 'hatch' },
 };
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'disabled';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'disabled' | 'hero';
 
 export interface ButtonOpt {
     variant?: ButtonVariant;
@@ -1127,7 +1219,9 @@ function buttonPalette(variant: ButtonVariant): { fill: string; stroke: string; 
         case 'secondary': return { fill: UI.cardRaised, stroke: UI.goldDeep, text: UI.gold, alpha: 255 };
         case 'danger': return { fill: '#3A1714', stroke: UI.danger, text: '#F0B0A4', alpha: 255 };
         case 'disabled': return { fill: '#1C1B1E', stroke: '#514A42', text: '#9B9285', alpha: 245 };
-        default: return { fill: '#15120F', stroke: '#6B573D', text: UI.muted, alpha: 240 };
+        // 抽卡 GO 专用：暗红底 + 金属描边，全站仅此一处，不再另写调色板
+        case 'hero': return { fill: '#B92D22', stroke: CHAIN.hi, text: '#FFE1C5', alpha: 255 };
+        default: return { fill: METAL.well, stroke: '#5A4A3A', text: UI.muted, alpha: 240 };
     }
 }
 
@@ -1141,7 +1235,8 @@ export function mkButton(parent: Node, text: string, x: number, y: number, onCli
     // 即使父节点曾被其他脚本缩放，按钮自身也必须保持设计尺寸。
     n.setScale(1, 1, 1);
     const g = n.addComponent(Graphics);
-    const cut = Math.min(10, h * 0.18);
+    // 按钮只有 4 档高度：48 / 64 / 78 / 92(hero)，切角固定 6，hero 用 10。
+    const cut = h >= 86 ? CUT.card : CUT.chip;
     g.fillColor = new Color(0, 0, 0, 90);
     panelPath(g, w - 3, h, cut, 1, -3); g.fill();
     g.fillColor = uiHex(p.fill, p.alpha);
@@ -1194,7 +1289,7 @@ export function mkButton(parent: Node, text: string, x: number, y: number, onCli
         }
         g.fill();
     }
-    const fs = opt.fontSize ?? (h >= 80 ? 28 : 22);
+    const fs = opt.fontSize ?? (h >= 86 ? TYPE.h2 : h >= 70 ? TYPE.h3 : h >= 56 ? TYPE.bodyL : TYPE.body);
     if (opt.icon) {
         // 文字始终以按钮中心为基准；图标放在文字左侧，不把文字挤向右边。
         const iconSize = Math.min(30, h * 0.42);
@@ -1213,7 +1308,7 @@ export function mkButton(parent: Node, text: string, x: number, y: number, onCli
         w - textInset, opt.subtitle ? 34 : h - 12,
         { bold: true, wrap: false });
     if (opt.subtitle) {
-        mkLabel(n, opt.subtitle, 17, enabled ? UI.muted : '#8E8578', 0, -20, w - 28, 25,
+        mkLabel(n, opt.subtitle, TYPE.micro, enabled ? UI.muted : '#8E8578', 0, -20, w - 28, 25,
             { wrap: false });
     }
     if (enabled) {
@@ -1316,8 +1411,9 @@ export function mkResourceBadge(parent: Node, text: string, x: number, y: number
     const h = 40;
     const n = mkNode(parent, 'ResourceBadge', x, y, w, h);
     const g = n.addComponent(Graphics);
-    g.fillColor = uiHex(opt.fill || '#111013', opt.fillAlpha ?? 248); panelPath(g, w, h, 10); g.fill();
-    g.lineWidth = 1.2; g.strokeColor = uiHex(color, 145); panelPath(g, w, h, 10); g.stroke();
+    // L4 芯片：内嵌槽底 + 1px 语义描边
+    g.fillColor = uiHex(opt.fill || METAL.well, opt.fillAlpha ?? 235); panelPath(g, w, h, CUT.chip); g.fill();
+    g.lineWidth = 1; g.strokeColor = uiHex(color, 160); panelPath(g, w, h, CUT.chip); g.stroke();
     const iconW = opt.iconW || opt.iconSize || 28;
     if (opt.iconFrame) mkSprite(n, opt.iconFrame, -w / 2 + 24, 0, iconW, opt.iconH || iconW);
     else if (opt.icon) mkSigil(n, opt.icon, -w / 2 + 24, 0, opt.iconSize || 23, color, 245);

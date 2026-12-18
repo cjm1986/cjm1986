@@ -10,8 +10,10 @@ export interface StageRewardDef {
 }
 
 export const STAGE_REWARD_TREASURE = 10;
-export const STAGE_REWARD_ATTACK = 50;
-export const STAGE_REWARD_HP = 500;
+// 成长页只做“小而稳”的固定加成：账号特训满级攻击 +2500 / 生命 +25000，
+// 成长页 100 关累计 +1000 / +20000，避免免费成长反超军资养成。
+export const STAGE_REWARD_ATTACK = 10;
+export const STAGE_REWARD_HP = 200;
 
 export const STAGE_REWARDS: StageRewardDef[] = STAGE_DEFS.map(def => ({
     stage: def.id,
@@ -38,9 +40,10 @@ export interface StageRewardProgress {
 }
 
 // 唯一解锁依据是主线 stageProgress.cleared；重复通关不会改变奖励资格。
-export function getStageRewardProgress(stage: number): StageRewardProgress {
+// 越界关卡返回 null，调用方跳过即可，避免旧档里的非法关卡把整页打断。
+export function getStageRewardProgress(stage: number): StageRewardProgress | null {
     const def = STAGE_REWARD_MAP.get(nonNegative(stage));
-    if (!def) throw new Error(`invalid stage reward: ${stage}`);
+    if (!def) return null;
     const cleared = getStageProgress(def.stage).cleared === true;
     const claimed = save.achvClaimed?.[stageClaimKey(def.stage)] === true;
     return { def, cleared, claimed, claimable: cleared && !claimed };
@@ -59,6 +62,7 @@ export function getStageRewardSummary(): StageRewardSummary {
     let claimable = 0;
     for (const def of STAGE_REWARDS) {
         const p = getStageRewardProgress(def.stage);
+        if (!p) continue;
         if (p.cleared) cleared++;
         if (p.claimed) claimed++;
         if (p.claimable) claimable++;
@@ -85,6 +89,7 @@ function grantStageReward(stage: number, doubled: boolean): ClaimStageResult {
     const def = STAGE_REWARD_MAP.get(nonNegative(stage));
     if (!def) return { ok: false, reason: 'invalid' };
     const p = getStageRewardProgress(stage);
+    if (!p) return { ok: false, reason: 'invalid' };
     if (p.claimed) return { ok: false, reason: 'claimed' };
     if (!p.cleared) return { ok: false, reason: 'locked' };
     const mult = doubled ? 2 : 1;
@@ -118,7 +123,7 @@ export function claimAllStageRewards(): ClaimAllStageResult {
     const reward = { treasure: 0, attack: 0, hp: 0 };
     for (const def of STAGE_REWARDS) {
         const p = getStageRewardProgress(def.stage);
-        if (!p.claimable) continue;
+        if (!p || !p.claimable) continue;
         const result = grantStageReward(def.stage, false);
         if (!result.ok || !result.reward) continue;
         reward.treasure += result.reward.treasure;

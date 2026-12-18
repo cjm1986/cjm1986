@@ -80,31 +80,99 @@ export function skinWeaponLength(key: string): number {
 // 击杀给经验、升级三选一；所有卡牌进入同一个抽取池
 // 三围只来自局内三选一，不再由旧永久升级折算开局
 
+export type CardRarity = 'green' | 'blue' | 'purple' | 'red' | 'orange';
+
+// 稀有度元数据：批次 1 只用于抽取权重与图鉴/卡面读取，不改动现有排版。
+export const CARD_RARITY_META: Record<CardRarity, {
+    name: string; color: string; maxLv: number; minLv: number; chain: number;
+}> = {
+    green: { name: '常备', color: '#5FBF7A', maxLv: 5, minLv: 1, chain: 1 },
+    blue: { name: '精修', color: '#4C9BE8', maxLv: 3, minLv: 2, chain: 2 },
+    purple: { name: '定型', color: '#A265D8', maxLv: 3, minLv: 4, chain: 3 },
+    red: { name: '核心', color: '#E0503C', maxLv: 2, minLv: 6, chain: 4 },
+    orange: { name: '质变', color: '#FF8A2B', maxLv: 1, minLv: 8, chain: 5 },
+};
+
+// 波次带稀有度权重（设计稿 §5.3）：未解锁档位权重为 0，因此同时充当第二道闸。
+export function rarityBandWeights(wave: number): Record<CardRarity, number> {
+    const w = Math.max(0, Math.min(100, Math.floor(wave)));
+    if (w < 20) return { green: 70, blue: 30, purple: 0, red: 0, orange: 0 };
+    if (w < 40) return { green: 45, blue: 35, purple: 20, red: 0, orange: 0 };
+    if (w < 60) return { green: 28, blue: 30, purple: 30, red: 10, orange: 2 };
+    if (w < 80) return { green: 20, blue: 25, purple: 32, red: 20, orange: 3 };
+    return { green: 12, blue: 20, purple: 28, red: 28, orange: 12 };
+}
+
 export interface CardDef {
     key: string;
     name: string;
-    weight: number; // 抽取权重
+    weight: number; // 旧口径抽取权重（不传波次时的兜底）
     maxLv: number;  // 单卡等级上限
     minLv: number;  // 玩家等级达到后才进入卡池
+    rarity?: CardRarity;
+    tags?: string[]; // 第一个为主标签，供后续主标签亲和使用
 }
 
-// 当前局内卡池：圣剑/战意 + 仍保留实际战斗效果的旧技能。
-// 圣剑·连射：每级 +12% 释放速度；战意·强攻：每级 +15% 技能伤害。
+// 当前局内卡池：圣剑/战意 + 仍保留实际战斗效果的旧技能 + 批次 1 新卡。
+// 稀有度只决定出现权重与后续 UI 取色，数值仍由各卡独立结算。
+// 卡面图标复用：两张闲置素材替换语义不贴切的图，四处置图统一走 cardArtKey。
+export const CARD_ART_OVERRIDE: Readonly<Record<string, string>> = {
+    width: 'energy',
+    pierceMastery: 'chargeCore',
+    lifesteal: 'cardLifesteal',
+};
+
+export function cardArtKey(key: string): string {
+    return CARD_ART_OVERRIDE[key] || key;
+}
+
+// 新一版技能图标（256×256，四周透明 6/6/6/3）按设计稿编号入库：tex/skills/v2/<B02>.png。
+// 卡 key → 设计编号；未在此表的旧卡继续用 tex/skills/<key>.jpg。
+export const CARD_ART_V2: Readonly<Record<string, string>> = {
+    blades: 'B02', pierce: 'B01', slow: 'B03', width: 'B04', frostBounce: 'B07',
+    pierceMastery: 'P01', volley: 'P02', holySwordCd: 'P03', holyJudge: 'P04',
+    rageExtend: 'P05', rageFrenzy: 'P06', petCommand: 'P07', petFrenzy: 'P08',
+    staticIgnite: 'P09', staticCling: 'G01', bladeEcho: 'R01',
+    rageAftermath: 'R05', petSymbiosis: 'R07', holyVerdict: 'O02',
+};
+
+export function cardArtV2Key(key: string): string | null {
+    return CARD_ART_V2[key] || null;
+}
+
 export const CARD_DEFS: CardDef[] = [
-    { key: 'holySwordCd', name: '圣剑·连射', weight: 12, maxLv: 5, minLv: 1 },
-    { key: 'rageExtend', name: '战意·强攻', weight: 12, maxLv: 8, minLv: 1 },
-    { key: 'blades', name: '裂空·刀数', weight: 12, maxLv: 5, minLv: 1 },
-    { key: 'bladeHaste', name: '疾斩·刀速', weight: 12, maxLv: 8, minLv: 1 },
-    { key: 'volley', name: '万刃·齐射', weight: 5, maxLv: 3, minLv: 5 },
-    { key: 'pierce', name: '破甲·穿透', weight: 12, maxLv: 5, minLv: 1 },
-    { key: 'width', name: '刀势·宽度', weight: 10, maxLv: 6, minLv: 1 },
-    { key: 'pierceMastery', name: '贯穿斩', weight: 5, maxLv: 1, minLv: 5 },
-    { key: 'crit', name: '毁灭·暴击', weight: 12, maxLv: 10, minLv: 1 },
-    { key: 'lifesteal', name: '赤汲·吸血', weight: 10, maxLv: 10, minLv: 1 },
-    { key: 'execute', name: '断末', weight: 5, maxLv: 1, minLv: 5 },
-    { key: 'slow', name: '霜蚀·减速', weight: 12, maxLv: 3, minLv: 1 },
-    { key: 'range', name: '控场·范围', weight: 10, maxLv: 6, minLv: 1 },
-    { key: 'frostBounce', name: '霜蚀·弹射', weight: 5, maxLv: 1, minLv: 5 },
+    // ===== 圣剑 =====
+    { key: 'holySwordCd', name: '圣剑·疾发', weight: 1, maxLv: 3, minLv: 4, rarity: 'purple', tags: ['圣剑', '冷却'] },
+    // ===== 战意 =====
+    { key: 'rageExtend', name: '战意·强攻', weight: 1, maxLv: 3, minLv: 4, rarity: 'purple', tags: ['战意', '冷却'] },
+    // ===== 刀光 =====
+    { key: 'blades', name: '裂空·刀光', weight: 1, maxLv: 3, minLv: 2, rarity: 'blue', tags: ['刀光', '核心'] },
+    { key: 'bladeHaste', name: '疾斩·攻速', weight: 12, maxLv: 8, minLv: 1, rarity: 'green', tags: ['刀光', '通用'] },
+    { key: 'volley', name: '万刃·增刃', weight: 5, maxLv: 3, minLv: 4, rarity: 'purple', tags: ['刀光', '冷却'] },
+    { key: 'pierce', name: '破甲·穿透', weight: 1, maxLv: 3, minLv: 2, rarity: 'blue', tags: ['刀光', '穿透'] },
+    { key: 'width', name: '刀势·宽度', weight: 10, maxLv: 6, minLv: 2, rarity: 'blue', tags: ['刀光', '溅射'] },
+    { key: 'pierceMastery', name: '贯穿斩', weight: 5, maxLv: 1, minLv: 4, rarity: 'purple', tags: ['刀光', '穿透'] },
+    { key: 'crit', name: '毁灭·暴击', weight: 12, maxLv: 10, minLv: 1, rarity: 'green', tags: ['刀光', '暴击'] },
+    { key: 'lifesteal', name: '赤汲·吸血', weight: 10, maxLv: 10, minLv: 1, rarity: 'green', tags: ['通用', '生存'] },
+    { key: 'execute', name: '断末', weight: 5, maxLv: 1, minLv: 6, rarity: 'red', tags: ['刀光', '处决'] },
+    { key: 'slow', name: '霜蚀·减速', weight: 12, maxLv: 3, minLv: 2, rarity: 'blue', tags: ['控制', '刀光'] },
+    { key: 'range', name: '控场·射程', weight: 10, maxLv: 6, minLv: 1, rarity: 'green', tags: ['刀光', '通用'] },
+    // ===== 连锁·弹射（电弧）=====
+    { key: 'frostBounce', name: '电弧跃迁', weight: 1, maxLv: 3, minLv: 2, rarity: 'blue', tags: ['连锁', '穿透'] },
+    { key: 'staticCling', name: '静电附着', weight: 1, maxLv: 5, minLv: 1, rarity: 'green', tags: ['连锁', '控制'] },
+    { key: 'staticIgnite', name: '静电引燃', weight: 1, maxLv: 3, minLv: 4, rarity: 'purple', tags: ['连锁', '穿透'] },
+    // ===== 批次 1：刀光 =====
+    { key: 'bladeEcho', name: '千刃·回响', weight: 1, maxLv: 2, minLv: 6, rarity: 'red', tags: ['刀光', '穿透'] },
+    // ===== 批次 1：圣剑 =====
+    { key: 'holyJudge', name: '圣剑·裁决', weight: 1, maxLv: 3, minLv: 4, rarity: 'purple', tags: ['圣剑', '暴击'] },
+    { key: 'holyVerdict', name: '审判·天穹', weight: 1, maxLv: 1, minLv: 8, rarity: 'orange', tags: ['圣剑', '质变'] },
+    // ===== 批次 1：战意 =====
+    { key: 'rageFrenzy', name: '战意·暴走', weight: 1, maxLv: 3, minLv: 4, rarity: 'purple', tags: ['战意', '暴击'] },
+    { key: 'rageAftermath', name: '战意·余怒', weight: 1, maxLv: 2, minLv: 6, rarity: 'red', tags: ['战意', '冷却'] },
+    // ===== 批次 1：宠物 =====
+    { key: 'petCommand', name: '兽群·号令', weight: 1, maxLv: 3, minLv: 4, rarity: 'purple', tags: ['宠物', '冷却'] },
+    { key: 'petFrenzy', name: '兽群·狂化', weight: 1, maxLv: 3, minLv: 4, rarity: 'purple', tags: ['宠物', '暴击'] },
+    { key: 'petSymbiosis', name: '兽群·共生', weight: 1, maxLv: 2, minLv: 6, rarity: 'red', tags: ['宠物', '生存'] },
 ];
 
 // 已移除的旧版能量/强度卡：仅用于清洗并保留存档中的历史等级，不进入卡池与技能图鉴。
@@ -124,22 +192,35 @@ export function cardDef(key: string): CardDef | undefined {
 // 当前等级的实际效果文案；选择卡面与只读成长面板共用
 export function cardEffect(key: string, lv: number): string {
     const n = Math.max(0, Math.floor(lv));
+    // Lv0 统一显示“未获得”，避免成长面板出现 +0% / 0.0x 这类假数值
+    if (n <= 0) return '未获得';
     switch (key) {
-        case 'holySwordCd': return `圣剑释放速度 +${n * 12}%`;
-        case 'rageExtend': return `战意技能伤害 +${n * 15}%`;
+        case 'holySwordCd': return `释放 +${n * 40}% · 命中 -${(n * 0.1).toFixed(1)}s`;
+        case 'rageExtend': return `战意伤害 +${n * 50}%（满 +150%）`;
         // 以下为局内技能的图鉴文案。
-        case 'blades': return `齐射 ${2 + n} 道`;
-        case 'bladeHaste': return `出刀速度 +${n * 8}%`;
-        case 'volley': return `每轮额外齐射 +${n} 道`;
-        case 'pierce': return `穿透 ${1 + n} 个目标`;
-        case 'width': return `刀光宽度 +${n * 12}%`;
-        case 'pierceMastery': return n > 0 ? '穿透命中伤害不衰减' : '未获得';
-        case 'crit': return `暴击 +${n * 3}%，爆伤 +${(n * 0.1).toFixed(1)}x`;
-        case 'lifesteal': return `击杀回复 ${(n * 0.5).toFixed(1)}% 最大生命`;
-        case 'execute': return n > 0 ? '血量低于 25% 直接斩杀' : '未获得';
-        case 'slow': return n > 0 ? `命中 ${Math.round((0.25 + 0.15 * (n - 1)) * 100)}% 减速 35%` : '未获得';
-        case 'range': return `刀光射程 +${n * 8}%`;
-        case 'frostBounce': return n > 0 ? '减速目标命中后弹射一次' : '未获得';
+        case 'blades': return `刀光 ${2 + n} 道（满 5 道）`;
+        case 'bladeHaste': return `攻速 +${n * 8}%（满 +64%）`;
+        case 'volley': return `刀光 +${n} 道（满 +3 道）`;
+        case 'pierce': return `穿透 ${1 + n} 个目标（第 2 个起 -12%）`;
+        case 'width': return `刀光宽度 +${n * 12}%（满 +72%）`;
+        case 'pierceMastery': return '穿透伤害不再衰减';
+        case 'crit': return `暴击率 +${n * 3}%，暴击伤害 +${(n * 0.1).toFixed(1)}x`;
+        case 'lifesteal': return `击杀回复 ${(n * 0.5).toFixed(1)}% 最大生命（满 5%）`;
+        case 'execute': return '小怪、精英生命 ≤25% 时命中即斩杀';
+        case 'slow': return `${Math.round((0.25 + 0.15 * (n - 1)) * 100)}% 几率减速 50%，持续 2 秒`;
+        case 'range': return `射程 +${n * 8}%（满 +48%）`;
+        // ===== 批次 1 =====
+        case 'frostBounce': return `穿透耗尽后命中减速目标，弹射 ${n} 次`;
+        case 'staticCling': return n > 0 ? `弹射命中 ${15 + n * 10}% 减速 35%` : '未获得';
+        case 'staticIgnite': return n > 0 ? `弹射无需减速 · 伤害 +${n * 10}%` : '未获得';
+        case 'bladeEcho': return n > 0 ? `命中 ${5 + n * 20}% 折返 · 回程 50%` : '未获得';
+        case 'holyJudge': return `圣剑伤害 +${n * 60}%`;
+        case 'holyVerdict': return n > 0 ? '每第 3 发圣剑化为审判线（300%·全场）' : '未获得';
+        case 'rageFrenzy': return `战意爆率 +${n * 12}% · 爆伤 +${(n * 0.4).toFixed(1)}`;
+        case 'rageAftermath': return n > 0 ? `击杀 -${(0.1 + n * 0.2).toFixed(1)}s 战意冷却（每轮上限 -6s）` : '未获得';
+        case 'petCommand': return `宠物攻速 +${n * 15}% · 伤害 +${n * 10}%`;
+        case 'petFrenzy': return `宠物爆率 +${n * 8}% · 爆伤 +${(n * 0.3).toFixed(1)}`;
+        case 'petSymbiosis': return n > 0 ? `宠物命中回血 · 阵亡自爆 ${100 + n * 100}%` : '未获得';
         default: return '';
     }
 }
@@ -201,19 +282,23 @@ export function sanitizeCardLevels(raw: any, maxOf?: (key: string) => number): R
 }
 
 // 三选一：从全部可抽取卡中按权重不重复随机抽 count 张。
+// 传入 wave 时按稀有度波次带取权重（设计稿 §5.3），档内等权；不传则沿用旧 weight（测试/旧逻辑）。
 export function pickCards(level: number, lvOf: (key: string) => number, count = 3,
-    unlockBonus = 0, maxOf?: (key: string) => number): CardDef[] {
+    unlockBonus = 0, maxOf?: (key: string) => number, wave?: number): CardDef[] {
+    const band = wave === undefined ? null : rarityBandWeights(wave);
     const drawable = CARD_DEFS.filter(c => level + unlockBonus >= c.minLv
-        && lvOf(c.key) < (maxOf ? maxOf(c.key) : c.maxLv));
+        && lvOf(c.key) < (maxOf ? maxOf(c.key) : c.maxLv)
+        && (!band || (!!c.rarity && band[c.rarity] > 0)));
+    const weightOf = (c: CardDef): number => (band && c.rarity ? band[c.rarity] : c.weight);
     const out: CardDef[] = [];
     const rest = drawable.slice();
     while (out.length < count && rest.length > 0) {
         let total = 0;
-        for (const c of rest) total += c.weight;
+        for (const c of rest) total += weightOf(c);
         let r = Math.random() * total;
         let idx = rest.length - 1;
         for (let i = 0; i < rest.length; i++) {
-            r -= rest[i].weight;
+            r -= weightOf(rest[i]);
             if (r <= 0) { idx = i; break; }
         }
         out.push(rest.splice(idx, 1)[0]);
@@ -222,11 +307,13 @@ export function pickCards(level: number, lvOf: (key: string) => number, count = 
 }
 // 刷新是否可能出现当前面板没有的新卡；过滤条件必须与 pickCards 保持一致。
 export function hasUnshownCards(level: number, lvOf: (key: string) => number, shownKeys: string[],
-    unlockBonus = 0, maxOf?: (key: string) => number): boolean {
+    unlockBonus = 0, maxOf?: (key: string) => number, wave?: number): boolean {
     const shown = new Set(shownKeys);
+    const band = wave === undefined ? null : rarityBandWeights(wave);
     return CARD_DEFS.some(c => !shown.has(c.key)
         && level + unlockBonus >= c.minLv
-        && lvOf(c.key) < (maxOf ? maxOf(c.key) : c.maxLv));
+        && lvOf(c.key) < (maxOf ? maxOf(c.key) : c.maxLv)
+        && (!band || (!!c.rarity && band[c.rarity] > 0)));
 }
 
 
@@ -368,7 +455,9 @@ export const STAGE_DEFS: StageDef[] = Array.from({ length: 100 }, (_, i) => {
     const waveCount = STAGE_CHAPTER_WAVES[chapter - 1];
     // 沿用原先每波的时间预算；奖励基数仍使用原时长，避免增加波数导致奖励膨胀。
     const durationSec = Math.ceil(rewardDurationSec * STAGE_WAVES_PER_STAGE / waveCount);
-    const base = 300 * rewardDurationSec / 60 * (1 + 0.3 * (chapter - 1));
+    // 重复通关军资 = 6 分钟局内产出 × 65% 的口径反推：与 AccountGrowth 的每秒军资同量级，
+    // 保证「打关 > 局内挂机」，同时首通/重复通关仍有明确收益。
+    const base = 480 * rewardDurationSec / 60 * (1 + 0.3 * (chapter - 1));
     const repeatGold = stageRound50(base * (1 + (chapter - 1) / 6));
     return {
         id,
@@ -588,7 +677,8 @@ export const WAVE_NAMES = ['普通适应', '快速突袭', '高血压进', '混�
 // 数字缩写：每 4 位一档——万、亿、万亿、亿亿、万亿亿、亿亿亿……
 // 一律取整（小数直接舍去）；极大值同样按档位拼接后缀，不输出科学计数法。
 export function formatNum(n: number, _roundUp = false): string {
-    if (!isFinite(n)) return '0';
+    // 溢出/非法值显式显示为 --，不再静默显示 0（避免掩盖数值问题）
+    if (!isFinite(n)) return '--';
     const sign = n < 0 ? '-' : '';
     const abs = Math.abs(n);
     if (abs < 1e4) return sign + String(Math.floor(abs));

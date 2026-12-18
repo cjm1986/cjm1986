@@ -3,6 +3,7 @@ import * as GD from './GameData';
 import { save, normSpeed, getStageProgress } from './SaveData';
 import { accountAttackValue } from './AccountGrowth';
 import { checkNicknameCloud, checkNicknameLocal, safeLeaderboardName } from './ContentSecurity';
+import { cachedOpenId, fetchAndCacheOpenId } from './wxOpenId';
 
 // ===== 全网榜接口层 =====
 // 全服通道：微信云开发（wx.cloud）。
@@ -83,8 +84,8 @@ export interface LBRankGap {
 }
 
 const LB_RANK_LIMIT = 10;
-// TapTap 排行榜只提供 submitScores/openLeaderboard，没有邻位查询接口，因此差距用本机 topRuns 计算
-const LB_GAP_NOTE = 'TapTap 排行榜未向客户端开放邻位数据；以上按本机总榜战绩即时计算，非全服实时名次。';
+// 云端榜不提供邻位查询接口，因此差距用本机 topRuns 估算，并明确标注非全服实时名次
+const LB_GAP_NOTE = '以上按本机战绩即时估算，非全服实时名次；实际排名以云端榜单为准。';
 
 // 微信云开发配置：开通后把云环境 ID 填到这里（形如 cloud1-xxxx）
 const WX_CLOUD_ENV = 'cloud1-d2gi09dvhdecfea95';
@@ -244,6 +245,13 @@ function notifyLeaderboard(msg: string): void {
 export function setCloudEnabled(on: boolean): void {
     cloudEnabled = on === true;
     if (!cloudEnabled) wxCloudReady = false;
+    // 开启云端时异步拉取 openid：云函数部署后自动跨设备稳定身份，
+    // 未部署时静默回退本地 ID，不影响榜单与游戏。
+    if (cloudEnabled && !cachedOpenId()) {
+        fetchAndCacheOpenId().then(ok => {
+            if (ok) syncLeaderboardIdentity();
+        }).catch(() => { /* 拉取失败保持本地 ID */ });
+    }
 }
 function wxDb(): any {
     if (!cloudEnabled) return null;
@@ -265,9 +273,12 @@ function wxDb(): any {
     return wx.cloud.database();
 }
 
-// 本机稳定玩家标识：仅用于找到自己的云记录；不代替微信 openid，也不收集个人信息
+// 玩家标识：优先用云函数缓存的 openid（跨设备稳定、不可伪造），
+// 未部署云函数/非微信环境时回退本地随机 ID，保持旧行为不变。
 let volatilePlayerId = '';
 function wxPlayerId(): string {
+    const openId = cachedOpenId();
+    if (openId) return openId;
     const key = 'chain_breaker_lb_player';
     try {
         let id = sys.localStorage.getItem(key);
@@ -381,6 +392,37 @@ export function clearLeaderboardCache(): void {
 let wxSubmitQueue: Promise<void> = Promise.resolve();
 // 删除记录时递增：让删除前排队、尚未落库的写入自动作废，避免“删完又被传回去”
 let submitEpoch = 0;
+
+// 云函数提交：返回 true=已提交，false=被服务端拒绝，'fallback'=云函数不可用需直写。
+// 云函数未部署、非微信环境、网络失败一律 fallback，不影响旧配置下的榜单写入。
+async function tryCloudSubmit(run: LBRun, nickname: string, avatarUrl: string, epoch: number): Promise<boolean | 'fallback'> {
+    const wx = root().wx;
+    if (!wx || typeof wx.cloud?.callFunction !== 'function') return 'fallback';
+    try {
+        const res = await withTimeout(wx.cloud.callFunction({
+            name: 'submitRun',
+            data: {
+                kills: run.kills, timeSec: run.timeSec, speed: run.speed,
+                stage: run.stage, wave: run.wave, power: run.power,
+                nickname, avatarUrl,
+            },
+        }), 8000) as { result?: { ok?: boolean; reason?: string } };
+        if (epoch !== submitEpoch) return false; // 期间用户删档/关闭榜，作废
+        const r = res && res.result;
+        if (r && r.ok === true) return true;
+        const reason = r && r.reason;
+        if (reason === 'too_frequent') {
+            console.warn('[LB] submit throttled by server');
+        } else if (reason === 'rate_limit') {
+            console.warn('[LB] submit rejected by server: abnormal kill rate');
+        }
+        return false; // 服务端明确拒绝，不再回退直写（否则绕过校验）
+    } catch (e) {
+        console.warn('[LB] cloud submit failed, fallback to direct write', e);
+        return 'fallback';
+    }
+}
+
 async function writeWxRun(run: LBRun): Promise<void> {
     if (save.leaderboardOptOut) return;
     const db = wxDb();
@@ -415,6 +457,10 @@ async function writeWxRun(run: LBRun): Promise<void> {
         }
     }
     const playerId = wxPlayerId();
+    // 优先走云函数提交：身份由云端 openid 绑定，并在服务端做范围/频率校验；
+    // 云函数未部署或调用失败时，回退下面的直写逻辑（兼容旧配置）。
+    const submitted = await tryCloudSubmit(run, nickname, avatarUrl, epoch);
+    if (submitted !== 'fallback') return;
     const dayKey = currentDayKey();
     const monthKey = currentMonthKey();
     const col = db.collection(WX_LB_COLLECTION);

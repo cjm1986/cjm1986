@@ -48,16 +48,17 @@ export function accountLevelCost(level: number): number | null {
     return Math.ceil(ACCOUNT_LEVEL_COST_BASE * Math.pow(ACCOUNT_LEVEL_COST_GROWTH, lv - 1));
 }
 
-// 账号等级转化为战斗内永久军资每秒产量：初始 50/秒，随等级与称号（每 10 级一阶）阶梯式增长。
-// 每个称号阶有独立的阶首产量与阶内每级增量，升阶时两档同时跳升，整体增长逐级加速。
-const ACCOUNT_INCOME_TIER_BASE = [50, 120, 260, 500, 900, 1600];
-const ACCOUNT_INCOME_TIER_STEP = [5, 10, 18, 30, 50, 80];
+// 账号等级转化为战斗内永久军资每秒产量：初始 4/秒，随等级与称号（每 10 级一阶）阶梯式增长。
+// 曲线整体压到「一关 6 分钟的局内产出 ≈ 关卡结算奖励」的量级，避免局内挂机压过关卡/挂机/商店。
+const ACCOUNT_INCOME_TIER_BASE = [4, 8, 14, 22, 34, 52];
+const ACCOUNT_INCOME_TIER_STEP = [0.5, 0.8, 1.2, 1.8, 2.6, 4];
 
 export function accountCoinsPerSecond(level: number): number {
     const lv = Math.max(1, Math.min(ACCOUNT_LEVEL_MAX, Math.floor(level)));
     const tier = Math.min(ACCOUNT_INCOME_TIER_BASE.length - 1, Math.floor((lv - 1) / 10));
     const tierLv = (lv - 1) % 10; // 阶内 0..9，阶首不累加
-    return ACCOUNT_INCOME_TIER_BASE[tier] + ACCOUNT_INCOME_TIER_STEP[tier] * tierLv;
+    // 取整：面板直接显示整数「军资/秒」，累计仍按真实秒数结算
+    return Math.round(ACCOUNT_INCOME_TIER_BASE[tier] + ACCOUNT_INCOME_TIER_STEP[tier] * tierLv);
 }
 
 // 每 10 级一个称号阶段；等级数字统一显示在称号前，称号后不再重复“X 级”。
@@ -73,8 +74,10 @@ export function accountStatCost(def: AccountStatDef, level: number): number | nu
     return Math.ceil(def.baseCost * Math.pow(def.costGrowth, lv));
 }
 
-// 局内继续提升六项特训时，使用局外同等级下一级费用的 2 倍；账号等级不套用该倍率。
-export const RUN_ACCOUNT_STAT_COST_MULT = 2;
+// 局内继续提升六项特训：只在本局生效，因此费用不再套用局外指数曲线，
+// 改为线性低价（第 1 级 60，之后每级 +40），与本局可获得的收益同量级。
+export const RUN_ACCOUNT_STAT_COST_BASE = 60;
+export const RUN_ACCOUNT_STAT_COST_STEP = 40;
 
 // 局外主界面成长栏的统一布局与文字规格（720 设计宽度）；局内常驻栏、特训弹窗和武器页复用。
 export const ACCOUNT_PANEL = {
@@ -117,8 +120,9 @@ export const ACCOUNT_PANEL = {
 } as const;
 
 export function runAccountStatCost(def: AccountStatDef, level: number): number | null {
-    const cost = accountStatCost(def, level);
-    return cost === null ? null : cost * RUN_ACCOUNT_STAT_COST_MULT;
+    const lv = Math.max(0, Math.floor(level));
+    if (lv >= def.maxLv) return null;
+    return RUN_ACCOUNT_STAT_COST_BASE + RUN_ACCOUNT_STAT_COST_STEP * lv;
 }
 
 // 基础特训使用固定成长：攻击 +50/级，生命 +500/级。

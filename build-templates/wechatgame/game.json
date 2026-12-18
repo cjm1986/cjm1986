@@ -1,0 +1,23 @@
+{
+    "deviceOrientation": "portrait",
+    "networkTimeout": {
+        "request": 5000,
+        "connectSocket": 5000,
+        "uploadFile": 5000,
+        "downloadFile": 30000
+    },
+    "subpackages": [
+        {
+            "name": "audio",
+            "root": "subpackages/audio/"
+        },
+        {
+            "name": "resources",
+            "root": "subpackages/resources/"
+        },
+        {
+            "name": "art",
+            "root": "subpackages/art/"
+        }
+    ]
+}

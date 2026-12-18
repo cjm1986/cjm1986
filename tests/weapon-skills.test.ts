@@ -13,10 +13,11 @@ describe('圣剑与战意连续技能', () => {
         const holy = CARD_DEFS.find(card => card.key === 'holySwordCd');
         const rage = CARD_DEFS.find(card => card.key === 'rageExtend');
 
-        assert.equal(holy?.name, '圣剑·连射');
+        assert.equal(holy?.name, '圣剑·疾发');
         assert.equal(rage?.name, '战意·强攻');
-        assert.equal(cardEffect('holySwordCd', 1), '圣剑释放速度 +12%');
-        assert.equal(cardEffect('rageExtend', 1), '战意技能伤害 +15%');
+        assert.equal(cardEffect('holySwordCd', 1), '释放 +40% · 命中 -0.1s');
+        assert.equal(cardEffect('rageExtend', 1), '战意伤害 +50%（满 +150%）');
+        assert.equal(cardEffect('holySwordCd', 0), '未获得');
     });
 
     test('圣剑、战意分别读取自己的矩阵攻速，圣剑连射卡只加快圣剑', () => {
@@ -26,13 +27,14 @@ describe('圣剑与战意连续技能', () => {
         assert.equal(holyBase, 60000);
         assert.equal(rageBase, 60000);
         assert.ok(weaponSkillIntervalMs('ult', 0, 1) < holyBase);
-        assert.equal(weaponSkillIntervalMs('rage', 0, 8), rageBase);
+        assert.equal(weaponSkillIntervalMs('rage', 0, 0), rageBase);
+        assert.ok(weaponSkillIntervalMs('rage', 0, 1) < rageBase);
         assert.ok(weaponSkillIntervalMs('rage', 10, 0) < rageBase);
-        assert.equal(weaponSkillIntervalMs('ult', 50, 5), 10714);
+        assert.equal(weaponSkillIntervalMs('ult', 50, 5), 5714);
     });
 
     test('战意强攻卡只提高战意技能伤害，不影响圣剑', () => {
-        assert.equal(weaponSkillDamageCardMult('rage', 2), 1.3);
+        assert.equal(weaponSkillDamageCardMult('rage', 2), 2);
         assert.equal(weaponSkillDamageCardMult('ult', 5), 1);
     });
 

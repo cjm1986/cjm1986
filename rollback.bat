@@ -1,13 +1,11 @@
 ﻿@echo off
 chcp 65001 >nul
 setlocal enabledelayedexpansion
-rem 以脚本所在目录定位工程，不写死任何盘符或旧目录名
 set "ROOT=%~dp0"
 if not "%~1"=="" set "ROOT=%~1"
 if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
 if not exist "%ROOT%\settings" (
-    echo [错误] 未在脚本所在目录找到 Cocos 工程（缺少 settings 文件夹）。
-    echo        请把本更新包解压到工程根目录后再运行。
+    echo [错误] 未找到 Cocos 工程（缺少 settings 文件夹）。
     pause
     exit /b 1
 )
@@ -20,19 +18,24 @@ if not defined LATEST (
 )
 echo ============================================
 echo 碎链者 · 回滚到最近一次备份
-echo 脚本目录：%~dp0
 echo 工程目录：%ROOT%
 echo 使用备份：%LATEST%
 echo ============================================
-set "FILES=Battle.ts GameData.ts GameRoot.ts MatrixGrowth.ts SaveData.ts Shop.ts AudioMgr.ts LeaderboardService.ts"
+set "FILES=assets\scripts\AccountGrowth.ts assets\scripts\Achievements.ts assets\scripts\Battle.ts assets\scripts\GameData.ts assets\scripts\GameRoot.ts assets\scripts\IdleGrowth.ts assets\scripts\MatrixGrowth.ts assets\scripts\PetCombat.ts assets\scripts\SaveData.ts assets\scripts\Shop.ts assets\scripts\UIKit.ts tests\weapon-skills.test.ts"
 for %%F in (%FILES%) do (
-    if exist "%ROOT%\%LATEST%\assets\scripts\%%F" (
-        copy /Y "%ROOT%\%LATEST%\assets\scripts\%%F" "%ROOT%\assets\scripts\%%F" >nul
-        echo [还原] assets\scripts\%%F
+    if exist "%ROOT%\%LATEST%\%%F" (
+        copy /Y "%ROOT%\%LATEST%\%%F" "%ROOT%\%%F" >nul
+        echo [还原] %%F
     ) else (
         echo [跳过] 备份中无 %%F
     )
 )
+if exist "%ROOT%\%LATEST%\assets\art\tex\ui\icons" (
+    copy /Y "%ROOT%\%LATEST%\assets\art\tex\ui\icons\*.png" "%ROOT%\assets\art\tex\ui\icons\" >nul
+    echo [还原] assets\art\tex\ui\icons
+)
 echo.
+echo 说明：assets\art\tex\skills\v2 与 assets\art\tex\ui\components 为新增目录，回滚不会删除；
+echo      如需彻底还原，请手动删除这两个目录（Cocos 会一并清理对应 .meta）。
 echo 回滚完成。请回到 Cocos Creator 等待重新导入。
 pause

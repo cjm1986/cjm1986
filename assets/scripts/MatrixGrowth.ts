@@ -21,14 +21,16 @@ const WEAPON_MIN_INTERVAL_MS = 280;
 
 export function weaponSkillIntervalMs(kind: MatrixKind, hasteLv: number, cardLv = 0): number {
     const matrixHaste = kind === 'ult' ? ultHasteBonus(hasteLv) : rageHasteBonus(hasteLv);
-    const cardHaste = kind === 'ult' ? Math.max(0, Math.floor(cardLv)) * 0.12 : 0;
+    // 局内卡：圣剑·连射 +40%/级，战意·强攻 +20%/级
+    const cardHaste = Math.max(0, Math.floor(cardLv)) * (kind === 'ult' ? 0.4 : 0.2);
     return Math.max(WEAPON_MIN_INTERVAL_MS, Math.round(
         WEAPON_BASE_INTERVAL_MS[kind] / ((1 + matrixHaste) * (1 + cardHaste)),
     ));
 }
 
 export function weaponSkillDamageCardMult(kind: MatrixKind, cardLv: number): number {
-    return kind === 'rage' ? 1 + Math.max(0, Math.floor(cardLv)) * 0.15 : 1;
+    // 战意·强攻：每级 +50% 技能伤害（圣剑的伤害乘区在 Battle 里由圣剑·裁决单独结算）
+    return kind === 'rage' ? 1 + Math.max(0, Math.floor(cardLv)) * 0.5 : 1;
 }
 
 export const MATRIX_DEFS: Record<MatrixKind, {

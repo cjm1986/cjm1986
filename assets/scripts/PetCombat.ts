@@ -42,6 +42,13 @@ export interface PetCombatHost {
     petFxMaterial(): Material | null;
     // 副本机关提供的攻速倍率（如兽王战鼓的兽血效果），默认 1
     petHasteMult(): number;
+    // 批次 1 宠物卡（兽群·号令 / 狂化 / 共生）；未拿到对应卡时返回 0
+    petCardMods(): {
+        atkPct: number; hastePct: number; critRate: number; critDamage: number;
+        healPct: number; burstPct: number;
+    };
+    // 兽群·共生：宠物阵亡自爆，对周围敌人结算一次范围伤害
+    petDeathBurst(x: number, y: number): void;
     // 局内宠物在圣剑/战意按钮左右上角的世界坐标站位（下标 0～3）
     petHudSlotPosition(index: number): { x: number; y: number };
     // 点击局内宠物头像查看只读描述；不参与战斗指令。
@@ -61,6 +68,8 @@ interface PetState {
     oy: number;
     hp: number;
     maxHp: number;
+    // 生命比例（0..1）：玩家生命在局内成长后按比例同步到新上限，避免开局快照固定
+    hpRatio: number;
     alive: boolean;
     respawnAt: number;
     attackMs: number;
@@ -226,7 +235,7 @@ export class PetCombatManager {
             const maxHp = Math.max(1, Math.round(this.host.playerMaxHP() * stats.hpPct));
             this.states.push({
                 def, stats, root, sprite, bar, reviveLabel,
-                x, y, ox: 0, oy: 0, hp: maxHp, maxHp, alive: true, respawnAt: 0,
+                x, y, ox: 0, oy: 0, hp: maxHp, maxHp, hpRatio: 1, alive: true, respawnAt: 0,
                 attackMs: 0, nextSkillAt: this.host.clock + 4500 + index * 700,
                 hasteUntil: 0, lunge: 0, hitUntil: 0,
             });
@@ -282,6 +291,7 @@ export class PetCombatManager {
             pool -= share;
             const dealt = share * (1 - s.stats.reduction);
             s.hp = Math.max(0, s.hp - dealt);
+            s.hpRatio = s.hp / Math.max(1, s.maxHp);
             absorbed += share;
             s.hitUntil = this.host.clock + 180;
             this.host.petFloat(`-${Math.round(dealt)}`, s.x, s.y + 62, '#FF9E8C', 0.75);
@@ -290,9 +300,24 @@ export class PetCombatManager {
         return absorbed;
     }
 
+    // 玩家生命在局内会持续成长（升级/生命卡/特训）：宠物按比例同步到新上限，
+    // 而不是固定成开局快照，否则宠物血量永远停在第一秒。
+    private syncMaxHp(): void {
+        const hostMax = Math.max(1, this.host.playerMaxHP());
+        for (const s of this.states) {
+            const next = Math.max(1, Math.round(hostMax * s.stats.hpPct));
+            if (next === s.maxHp) continue;
+            const ratio = Math.max(0, Math.min(1, s.hpRatio));
+            s.maxHp = next;
+            if (s.alive) s.hp = Math.max(1, Math.min(next, Math.round(next * ratio)));
+            this.drawHpBar(s);
+        }
+    }
+
     update(dtMs: number): void {
         if (this.host.isBattleEnded()) return;
         const dt = Math.min(50, Math.max(0, dtMs));
+        this.syncMaxHp();
         const targets = this.host.petTargets();
         for (const s of this.states) {
             if (!s.root.isValid) continue;
@@ -315,7 +340,9 @@ export class PetCombatManager {
             s.root.setScale(rootScale, rootScale, 1);
             const target = this.nearest(s.x, s.y, targets);
             if (target) {
-                s.attackMs += dt * Math.max(1, this.host.petHasteMult());
+                // 兽群·号令：攻速 +15%/级（除在累积时间上，数值越大出手越快）
+                s.attackMs += dt * Math.max(1, this.host.petHasteMult())
+                    / (1 + this.host.petCardMods().hastePct);
                 if (s.attackMs >= s.stats.interval * 1000 / (this.host.clock < s.hasteUntil ? 1.25 : 1)) {
                     s.attackMs = 0;
                     this.fireNormal(s, target);
@@ -360,11 +387,15 @@ export class PetCombatManager {
     }
 
     private rawAttack(s: PetState, mult: number): number {
-        return Math.max(0.01, this.host.playerDamageMult() * mult);
+        // 兽群·号令：宠物伤害 +10%/级（未拿到卡时为 0，不影响现有强度）
+        return Math.max(0.01, this.host.playerDamageMult() * mult * (1 + this.host.petCardMods().atkPct));
     }
 
     private rollCrit(s: PetState, raw: number): number {
-        return Math.random() < s.stats.critRate ? raw * s.stats.critDamage : raw;
+        // 兽群·狂化：宠物爆率 +8%/级、爆伤 +0.3/级
+        const mods = this.host.petCardMods();
+        const rate = Math.min(0.95, s.stats.critRate + mods.critRate);
+        return Math.random() < rate ? raw * (s.stats.critDamage + mods.critDamage) : raw;
     }
 
     private fireNormal(s: PetState, target: PetTarget): void {
@@ -724,11 +755,14 @@ export class PetCombatManager {
         if (!s.alive) return;
         s.alive = false;
         s.hp = 0;
+        s.hpRatio = 0;
         s.respawnAt = this.host.clock + REVIVE_MS;
         s.reviveLabel.string = '复活 20s';
         s.reviveLabel.node.active = true;
         s.lunge = 0;
         s.root.setScale(1, 1, 1);
+        // 兽群·共生：阵亡自爆，对周围敌人结算一次范围伤害（未拿到卡时内部直接短路）
+        this.host.petDeathBurst(s.x, s.y);
         // 头像压暗但保持外框与复活倒计时清晰
         s.sprite.color = hex('#77736F', 255);
         setOpacity(s.sprite.node, 150);
@@ -742,6 +776,7 @@ export class PetCombatManager {
         s.alive = true;
         s.maxHp = Math.max(1, Math.round(this.host.playerMaxHP() * s.stats.hpPct));
         s.hp = Math.round(s.maxHp * 0.5);
+        s.hpRatio = 0.5;
         s.attackMs = 0;
         s.nextSkillAt = this.host.clock + 1200;
         s.reviveLabel.node.active = false;

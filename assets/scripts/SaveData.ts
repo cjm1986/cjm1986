@@ -106,11 +106,15 @@ export interface StageAttempt {
     stageId: number;
     paid: number;
     free: boolean;
+    /** 开始时间戳；旧档没有该字段，用于僵尸账目自愈 */
+    startedAt?: number;
 }
 
 export interface DungeonAttempt {
     id: string;
     dungeonId: number;
+    /** 开始时间戳；旧档没有该字段，用于僵尸账目自愈 */
+    startedAt?: number;
 }
 
 export interface SaveState {
@@ -236,7 +240,7 @@ const LEGACY_MANUAL_KEY = 'suilianzhe_manual_save_v1';
 const LEGACY_PREFS_KEY = 'clz.audio.v1';
 // 旧版称号存的是展示名，映射回当前成就 key
 const LEGACY_TITLE_KEYS: Record<string, string> = {
-    '破晓之怒': 'awakened', '碎链者': 'chainbreaker',
+    '碎链者': 'chainbreaker',
     '部落之光': 'tribelight', '永不为奴': 'neverYield', '裂石之勇': 'firstBattle',
     '不折之骨': 'veteran', '血月猎手': 'hunter',
     '黄金之手': 'hoarder', '崩阵之锤': 'breaker',
@@ -269,12 +273,24 @@ export function consumeNicknameResetNotice(): string {
     return msg;
 }
 
+// 存档异常提示：直接回调 UI（主界面/战斗/结算任意一层）；未注册时静默丢弃
+let saveNoticeHandler: ((msg: string) => void) | null = null;
+
+export function setSaveNoticeHandler(fn: ((msg: string) => void) | null): void {
+    saveNoticeHandler = fn;
+}
+
+function notifySaveIssue(msg: string): void {
+    if (msg && saveNoticeHandler) saveNoticeHandler(msg);
+}
+
 function readRaw(key: string): string | null {
     try { return sys.localStorage.getItem(key); } catch { return null; }
 }
 
-function writeRaw(key: string, value: string): void {
-    try { sys.localStorage.setItem(key, value); } catch { /* 忽略写入失败 */ }
+// 返回是否真的写入成功：配额满/隐私模式下 setItem 会抛异常，必须让上层感知
+function writeRaw(key: string, value: string): boolean {
+    try { sys.localStorage.setItem(key, value); return true; } catch { return false; }
 }
 
 function removeRaw(key: string): void {
@@ -284,9 +300,9 @@ function removeRaw(key: string): void {
 // 原子写入：先写临时键并回读校验，再覆盖正式键，避免留下写一半的残档
 function atomicWrite(key: string, value: string): boolean {
     const tmp = `${key}__tmp`;
-    writeRaw(tmp, value);
+    if (!writeRaw(tmp, value)) return false;
     if (readRaw(tmp) !== value) { removeRaw(tmp); return false; }
-    writeRaw(key, value);
+    if (!writeRaw(key, value)) { removeRaw(tmp); return false; }
     const ok = readRaw(key) === value;
     if (ok) removeRaw(tmp);
     return ok;
@@ -474,19 +490,93 @@ export function restoreSaveHistory(index: number): boolean {
 }
 
 // 损坏的原始档先原样备份，绝不直接丢弃
+const BACKUP_KEEP = 2;
+
+// 列出某个存档键的损坏备份，按时间从新到旧（备份键格式：`${key}__backup_${时间戳}`）
+function listBackupKeys(key: string): string[] {
+    const prefix = `${key}__backup_`;
+    const found: { key: string; at: number }[] = [];
+    try {
+        const storage = sys.localStorage as any;
+        const length = Number(storage.length) || 0;
+        for (let i = 0; i < length; i++) {
+            const name = storage.key(i);
+            if (typeof name !== 'string' || !name.startsWith(prefix)) continue;
+            found.push({ key: name, at: Number(name.slice(prefix.length)) || 0 });
+        }
+    } catch { return []; }
+    found.sort((a, b) => b.at - a.at);
+    return found.map(e => e.key);
+}
+
+// 滚动清理损坏备份：只保留最新的 keep 份，避免坏档反复启动把配额吃满
+function pruneSaveBackups(keep = BACKUP_KEEP): void {
+    for (const key of [SAVE_KEY, ...LEGACY_KEYS]) {
+        const keys = listBackupKeys(key);
+        for (let i = Math.max(0, keep); i < keys.length; i++) removeRaw(keys[i]);
+    }
+}
+
 function backupRaw(key: string, raw: string): void {
     try { sys.localStorage.setItem(`${key}__backup_${Date.now()}`, raw); } catch { /* 忽略 */ }
+    pruneSaveBackups();
+}
+
+// 读档全线失败时的抢救顺序：损坏备份（新→旧） → 进度历史（新→旧）
+// 返回恢复来源的说明；空串表示没有任何可恢复的存档。
+function tryRestoreSalvage(): string {
+    for (const key of [SAVE_KEY, ...LEGACY_KEYS]) {
+        for (const backupKey of listBackupKeys(key)) {
+            const raw = readRaw(backupKey);
+            if (!raw) continue;
+            try {
+                const parsed = JSON.parse(raw);
+                const d = key === LEGACY_KEYS[0] ? pickLegacyAccount(parsed) : parsed;
+                if (d && typeof d === 'object' && !Array.isArray(d) && applySaveData(d)) {
+                    return '最近的损坏备份';
+                }
+            } catch { /* 这份也损坏了，换下一份 */ }
+        }
+    }
+    for (const entry of readSaveHistory()) {
+        try {
+            const d = JSON.parse(entry.json);
+            if (d && typeof d === 'object' && !Array.isArray(d) && applySaveData(d)) {
+                return '进度历史';
+            }
+        } catch { /* 跳过损坏条目 */ }
+    }
+    return '';
 }
 
 function progressScore(d: any): number {
     if (!d || typeof d !== 'object') return 0;
     const n = (v: any) => (isFinite(Number(v)) ? Number(v) : 0);
+    // 养成总量：宠物 / 技能 / 矩阵 / 账号特训等级（嵌套表按层累加）
+    const levels = (obj: any): number => {
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return 0;
+        let total = 0;
+        for (const k of Object.keys(obj)) {
+            const v = obj[k];
+            total += v && typeof v === 'object' ? levels(v) : n(v);
+        }
+        return total;
+    };
+    const clearedStages = Object.keys(d.stageProgress || {}).reduce((sum, k) => {
+        const entry = d.stageProgress[k];
+        return sum + (entry && entry.cleared === true ? 1 : 0);
+    }, 0);
     // 续战快照的难度/存活同样计入进度，避免旧键养成数值更高时把高难度续战档判为「更低」
     const runScore = d.run && d.run.active
         ? (() => { const r = readRunRecord(d.run.record ?? d.run); return r.diff * 1000 + r.time; })() : 0;
+    // 当前版本的实际进度（通关数）权重最高，确保新档不会被旧 H5 档的统计字段压过；
+    // 财宝/战魂/宠物/技能/矩阵/特训也要计分，否则迁移时可能用旧档覆盖新档。
     return n(d.lifetimeGold) + n(d.totalKills) * 3 + n(d.totalGames) * 10
         + Math.max(n(d.bestKills), n(d.bestBricks)) * 2 + runScore
-        + (Array.isArray(d.skins && d.skins.unlocked) ? d.skins.unlocked.length * 5 : 0);
+        + (Array.isArray(d.skins && d.skins.unlocked) ? d.skins.unlocked.length * 5 : 0)
+        + clearedStages * 2000 + n(d.treasure) * 5 + n(d.skinFragments) * 5
+        + (levels(d.petLevels) + levels(d.skillLevels) + levels(d.matrixLevels)
+            + levels(d.accountStats)) * 400;
 }
 
 // v2 账号分区档取进度最多的一份；v1 扁平档直接返回
@@ -592,7 +682,8 @@ function sanitizeSlots(raw: any, validKeys: string[]): (string | null)[] {
     if (!Array.isArray(raw)) return out;
     for (let i = 0; i < 5 && i < raw.length; i++) {
         const v = raw[i];
-        if (typeof v === 'string' && v && validKeys.indexOf(v) >= 0) out[i] = v;
+        // 同一 key 只保留第一个槽位，脏档不能让同一张卡开局多吃一次装配等级
+        if (typeof v === 'string' && v && validKeys.indexOf(v) >= 0 && out.indexOf(v) < 0) out[i] = v;
     }
     return out;
 }
@@ -781,6 +872,7 @@ function sanitizeStageAttempt(raw: any): StageAttempt | null {
         stageId,
         paid: nonNegativeInt(raw.paid),
         free: raw.free === true,
+        startedAt: Math.max(0, Math.floor(Number(raw.startedAt) || 0)),
     };
 }
 
@@ -801,7 +893,7 @@ function sanitizeDungeonAttempt(raw: any): DungeonAttempt | null {
     const dungeonId = Number(raw.dungeonId);
     const def = GD.getDungeonDef(dungeonId);
     if (!def || !GD.isDungeonKindEnabled(def.kind)) return null;
-    return { id: raw.id, dungeonId };
+    return { id: raw.id, dungeonId, startedAt: Math.max(0, Math.floor(Number(raw.startedAt) || 0)) };
 }
 
 function sanitizeDungeonDailyClaimed(raw: any): Record<string, number> {
@@ -1888,6 +1980,8 @@ export function beginStageAttempt(id: number):
     const def = GD.getStageDef(id);
     if (!def) return { ok: false, reason: 'invalid' };
     if (!isStageUnlocked(id)) return { ok: false, reason: 'locked' };
+    // 异常退出留下的僵尸账目先自愈，避免永久 busy
+    dropZombieAttempts();
     if (save.stageAttempt) return { ok: false, reason: 'busy' };
     const progress = getStageProgress(id);
     // 挑战门票已取消：新关卡尝试不再消耗军资，仅由出征流程扣除体力。
@@ -1897,6 +1991,7 @@ export function beginStageAttempt(id: number):
         stageId: id,
         paid,
         free: true,
+        startedAt: Date.now(),
     };
     progress.attempts += 1;
     save.stageProgress[String(id)] = progress;
@@ -2031,6 +2126,8 @@ export function beginDungeonAttempt(id: number):
     const def = GD.getDungeonDef(id);
     if (!def || !GD.isDungeonKindEnabled(def.kind)) return { ok: false, reason: 'invalid' };
     if (!isDungeonUnlocked(def)) return { ok: false, reason: 'locked' };
+    // 异常退出留下的僵尸账目先自愈，避免永久 busy
+    dropZombieAttempts();
     if (save.stageAttempt || save.dungeonAttempt) return { ok: false, reason: 'busy' };
     const daily = getDungeonDailyStatus(def.kind);
     if (daily.remaining <= 0) return { ok: false, reason: 'exhausted' };
@@ -2038,6 +2135,7 @@ export function beginDungeonAttempt(id: number):
     const attempt: DungeonAttempt = {
         id: `dungeon-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
         dungeonId: id,
+        startedAt: Date.now(),
     };
     progress.attempts += 1;
     save.dungeonProgress[String(id)] = progress;
@@ -2166,6 +2264,85 @@ export function settleDungeonAttempt(attemptId: string, won: boolean, timeSec: n
 export function recoverDungeonAttempt(): DungeonSettlement | null {
     const attempt = save.dungeonAttempt;
     return attempt ? settleDungeonAttempt(attempt.id, false, 0) : null;
+}
+
+// ===== 未结账目：僵尸自愈 / 启动失败回滚 / 手动放弃 =====
+// 异常退出（闪退、构造抛错）留下的账目会永久 busy，超过该时长视为僵尸
+const ATTEMPT_ZOMBIE_MS = 3 * 60 * 60 * 1000;
+
+export function dropZombieAttempts(now = Date.now()): boolean {
+    let dropped = false;
+    const stage = save.stageAttempt;
+    if (stage && stage.startedAt && now - stage.startedAt > ATTEMPT_ZOMBIE_MS) {
+        save.stageAttempt = null;
+        dropped = true;
+    }
+    const dungeon = save.dungeonAttempt;
+    if (dungeon && dungeon.startedAt && now - dungeon.startedAt > ATTEMPT_ZOMBIE_MS) {
+        save.dungeonAttempt = null;
+        dropped = true;
+    }
+    if (dropped) persist();
+    return dropped;
+}
+
+// 战斗启动失败回滚：只撤销本次账目，不记失败、不改通关进度
+export function rollbackStageAttempt(attemptId: string): void {
+    const attempt = save.stageAttempt;
+    if (!attempt || attempt.id !== attemptId) return;
+    save.stageAttempt = null;
+    const progress = save.stageProgress[String(attempt.stageId)];
+    if (progress) {
+        progress.attempts = Math.max(0, progress.attempts - 1);
+        save.stageProgress[String(attempt.stageId)] = progress;
+    }
+    persist();
+}
+
+// 副本启动失败回滚：撤销账目并退回当日次数
+export function rollbackDungeonAttempt(attemptId: string): void {
+    const attempt = save.dungeonAttempt;
+    if (!attempt || attempt.id !== attemptId) return;
+    save.dungeonAttempt = null;
+    const def = GD.getDungeonDef(attempt.dungeonId);
+    if (def) {
+        const used = Math.max(0, Math.floor(Number(save.dungeonDailyClaimed[def.kind]) || 0));
+        save.dungeonDailyClaimed[def.kind] = Math.max(0, used - 1);
+        const progress = save.dungeonProgress[String(attempt.dungeonId)];
+        if (progress) {
+            progress.attempts = Math.max(0, progress.attempts - 1);
+            save.dungeonProgress[String(attempt.dungeonId)] = progress;
+        }
+    }
+    persist();
+}
+
+// 出征失败回滚体力：只回补本次消耗
+export function refundStaminaForRun(): void {
+    recoverStamina();
+    save.stamina = Math.min(STAMINA_MAX, save.stamina + STAMINA_COST_PER_RUN);
+    persist();
+}
+
+export function hasPendingAttempt(): boolean {
+    return !!(save.stageAttempt || save.dungeonAttempt);
+}
+
+// 手动放弃未结账目：按失败结清（体力/次数不返还），返回提示文案
+export function abandonPendingAttempt(): string {
+    const stage = save.stageAttempt;
+    if (stage) {
+        const def = GD.getStageDef(stage.stageId);
+        settleStageAttempt(stage.id, false, 0);
+        return def ? `已放弃第 ${def.id} 关挑战` : '已放弃进行中的关卡挑战';
+    }
+    const dungeon = save.dungeonAttempt;
+    if (dungeon) {
+        const def = GD.getDungeonDef(dungeon.dungeonId);
+        settleDungeonAttempt(dungeon.id, false, 0);
+        return def ? `已放弃「${def.name}」挑战` : '已放弃进行中的副本挑战';
+    }
+    return '';
 }
 
 // 把一份已解析的存档对象应用进内存（读档 / 历史回退 / 旧档迁移共用）
@@ -2377,19 +2554,26 @@ export function loadSave(): void {
         }
     }
 
-    // 没有任何可读档：保留默认值；若主键存在却读不出来，禁止用空档覆盖
-    if (!best) {
-        if (ownRaw) allowPersist = false;
+    // 没有任何可读档，或读到了却应用失败：先按「损坏备份 → 进度历史」抢救，
+    // 全部失败且主键确实存在（说明原数据可恢复）时才禁止写入，避免用空档覆盖
+    if (!best || !applySaveData(best.d)) {
+        const salvaged = tryRestoreSalvage();
+        if (salvaged) {
+            allowPersist = true;
+            notifySaveIssue(`存档损坏，已恢复到${salvaged}的进度`);
+            recoverStageAttempt();
+            recoverDungeonAttempt();
+            persist();
+            return;
+        }
         unlockAllPetsAndSkills();
-        return;
-    }
-
-    const migratedFrom = best.key === SAVE_KEY ? '' : best.key;
-    if (!applySaveData(best.d)) {
-        // 读到了内容却应用失败：禁止本次会话把默认空档写回，避免覆盖原存档
+        // 主键不存在属于全新安装/首次进入，旧键损坏不阻塞正常存档
+        if (!ownRaw) return;
         allowPersist = false;
+        notifySaveIssue('存档读取失败，本次不保存进度；可在设置内清除数据');
         return;
     }
+    const migratedFrom = best.key === SAVE_KEY ? '' : best.key;
     recoverStageAttempt();
     recoverDungeonAttempt();
     // 旧昵称被内容安全规则替换：立即落盘，避免下次启动重复提示
@@ -2453,35 +2637,56 @@ function migrateLegacyManual(): void {
 export function clearLocalGameData(): void {
     const keys = [
         SAVE_KEY, `${SAVE_KEY}__tmp`, HISTORY_KEY, MANUAL_KEY, LEGACY_MANUAL_KEY,
-        ...LEGACY_KEYS, 'suilianzhe_awaken_refund_v1',
+        ...LEGACY_KEYS,
     ];
     for (const key of keys) removeRaw(key);
     // 损坏档备份也属于本机进度，按前缀清理，避免手工恢复时重新看到旧数据。
-    try {
-        const storage = sys.localStorage as any;
-        const length = Number(storage.length) || 0;
-        const backupPrefix = `${SAVE_KEY}__backup_`;
-        const backupKeys: string[] = [];
-        for (let i = 0; i < length; i++) {
-            const key = storage.key(i);
-            if (typeof key === 'string' && key.startsWith(backupPrefix)) backupKeys.push(key);
-        }
-        for (const key of backupKeys) removeRaw(key);
-    } catch { /* 无法枚举时至少已清除正式存档与历史 */ }
+    pruneSaveBackups(0);
     allowPersist = false;
     pendingResume = false;
     unlockAllPetsAndSkills();
 }
 
+// 连续写档失败次数：达到阈值时给一次「存档空间不足」提示
+const SAVE_FAIL_NOTICE_AT = 3;
+let saveWriteFailStreak = 0;
+let saveFailNotified = false;
+let saveDegradedNotified = false;
+
+function commitSave(payload: string): boolean {
+    if (!atomicWrite(SAVE_KEY, payload)) return false;
+    saveWriteFailStreak = 0;
+    saveFailNotified = false;
+    return true;
+}
+
 export function persist(): void {
     if (!allowPersist) return;
+    let payload = '';
     try {
-        const payload = JSON.stringify(save);
-        if (readRaw(SAVE_KEY) === payload) return; // 无变化不写，历史不被同一份档刷满
-        snapshotHistory(payload);
-        atomicWrite(SAVE_KEY, payload);
+        payload = JSON.stringify(save);
     } catch (e) {
         console.warn('[save] persist failed', e);
+        return;
+    }
+    if (readRaw(SAVE_KEY) === payload) return; // 无变化不写，历史不被同一份档刷满
+    snapshotHistory(payload);
+    if (commitSave(payload)) return;
+    // 配额不足时按「删损坏备份 → 删历史 → 重试」降级，尽量把主档写进去
+    pruneSaveBackups(0);
+    removeRaw(HISTORY_KEY);
+    if (commitSave(payload)) {
+        if (!saveDegradedNotified) {
+            saveDegradedNotified = true;
+            notifySaveIssue('存档空间不足，已清理旧备份后保存成功');
+        }
+        return;
+    }
+    saveWriteFailStreak += 1;
+    console.warn('[save] persist failed, streak', saveWriteFailStreak);
+    if (saveWriteFailStreak >= SAVE_FAIL_NOTICE_AT && !saveFailNotified) {
+        saveFailNotified = true;
+        notifySaveIssue('存档空间不足，本次进度可能无法保存');
     }
 }
 

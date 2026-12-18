@@ -17,6 +17,8 @@ import {
     beginDungeonAttempt, settleDungeonAttempt, getDungeonDailyStatus, isDungeonUnlocked,
     TEST_ALL_SKILL_DUNGEONS_OPEN, getDungeonProgress, DungeonSettlement,
     recoverStamina, spendStaminaForRun, staminaRecoverRemainSec,
+    setSaveNoticeHandler, hasPendingAttempt, abandonPendingAttempt,
+    rollbackStageAttempt, rollbackDungeonAttempt, refundStaminaForRun,
     STAMINA_MAX, STAMINA_COST_PER_RUN, TREASURE_FIRST_CLEAR, TREASURE_REPEAT_CLEAR,
     StageSettlement, getAccountStatLevel, getAccountStatUpgradeCost,
     upgradeAccountLevel, upgradeAccountStat, clearLocalGameData,
@@ -50,17 +52,21 @@ import {
 import { MATRIX_DEFS, MatrixKind, MatrixStatKey, matrixStatValue } from './MatrixGrowth';
 import { Battle, BattleResult, ULT_ICON_TRIM, RAGE_ICON_TRIM } from './Battle';
 import { audioMgr } from './AudioMgr';
+import { canShare, shareAppMessage, enableShareTimeline, resultShareText } from './WxShare';
 import { fetchLeaderboard, submitRun, LBData, deleteMyLeaderboard, setCloudEnabled, syncLeaderboardIdentity, setLeaderboardNoticeHandler, currentStageScore, currentStageProgress, currentPowerScore, getLeaderboardPlayerId } from './LeaderboardService';
 import {
     UI, UI_THEMES, UITheme, animateScreenIn, coverSprite, drawBackdrop, innerPortrait, mkBar, mkButton, mkCard, mkChip,
     mkDivider, mkEmptyState, mkLabel, mkNode, mkPageHeader, mkRect, mkResourceBadge, mkSigil,
     mkSprite, mkSkillIcon, mkStatIcon, SKILL_ICON_SIZE, SkillIconSize, mkTab, panelPath, setOpacity, tap, wxTopInset, SigilKind,
     ICON_SIGIL, ICON_SIZE, mkIcon, IconKey, mkBottomReturnButton, BOTTOM_RETURN_BAR_HEIGHT,
+    mkScrim, TYPE, CUT, METAL, CHAIN, STATE,
     uiHex,
 } from './UIKit';
 
 const { ccclass } = _decorator;
 
+// 游戏版本号：只用于日志/调试标识，不再是易过期的构建日期
+const GAME_VERSION = 'v1.0.0';
 const K = 1.85;
 const SKIN_FILE: Record<string, string> = {
     default: 'skin_oathburn',
@@ -177,11 +183,18 @@ export class GameRoot extends Component {
         const ut = this.node.getComponent(UITransform);
         if (ut) ut.setContentSize(this.W, this.H);
 
+        // 存档异常（损坏回滚/空间不足）先注册提示通道，再读档，避免启动期提示丢失
+        setSaveNoticeHandler(msg => this.notifyUser(msg));
         loadSave();
         this.registerWxPrivacyHandler();
-        console.log('[res] build 20261206-autocast');
+        // 朋友圈分享：启动时注册一次，文案带上当前关卡进度
+        enableShareTimeline(() => ({
+            title: `碎链者 · 我已推进到第 ${Math.max(1, save.stageProgress && Object.keys(save.stageProgress).length)} 关，来挑战我`,
+            query: 'from=timeline',
+        }));
+        console.log(`[res] build ${GAME_VERSION}`);
         const nickNotice = consumeNicknameResetNotice();
-        if (nickNotice) this.pendingNotice = nickNotice;
+        if (nickNotice) this.pendingNotice = this.pendingNotice ? `${this.pendingNotice}；${nickNotice}` : nickNotice;
         // 上传被内容安全拦截时，在结算页或主界面给出可见提示
         setLeaderboardNoticeHandler(msg => this.notifyUser(msg));
         // 音频：常驻单例 + 资源包异步加载，H5 首次交互后才真正播放
@@ -277,10 +290,14 @@ export class GameRoot extends Component {
         for (const key of SKILL_ART_KEYS) {
             map[`skill/${key}`] = `tex/skills/${key}`;
         }
+        // 新版技能图标：按设计编号存放，加载键仍用卡 key（缺失时回退旧图）
+        for (const key of Object.keys(GD.CARD_ART_V2)) {
+            map[`skillv2/${key}`] = `tex/skills/v2/${GD.CARD_ART_V2[key]}`;
+        }
         // 主界面废土风立体图标：单张透明 PNG，缺失时自动回退到线性纹章。
         for (const k of ['rank', 'achievement', 'mail', 'shop', 'gacha',
             'growth', 'signin7', 'idle', 'skills', 'battle',
-            'skins', 'dungeon', 'gold', 'stamina', 'treasure', 'soul', 'chest', 'relic']) {
+            'skins', 'dungeon', 'gold', 'stamina', 'treasure', 'soul', 'chest', 'relic', 'pet']) {
             map[`mainicon/${k}`] = `tex/ui/icons/${k}`;
         }
         // 属性栏沿用原版透明剪影图标，保持原有观感。
@@ -376,6 +393,11 @@ export class GameRoot extends Component {
 
     private sf(key: string): SpriteFrame | null {
         return this.sfs[key] || null;
+    }
+
+    // 技能图标：优先新图（tex/skills/v2），缺失时回退旧图，再没有就由调用方画纹章。
+    private skillArt(key: string): SpriteFrame | null {
+        return this.sf(`skillv2/${key}`) || this.sf(`skill/${GD.cardArtKey(key)}`) || null;
     }
 
     // 主界面立体图标；未加载时返回空，由调用方保留程序化纹章。
@@ -594,9 +616,9 @@ export class GameRoot extends Component {
         };
         // 必须由玩家真实点击触发；不在启动时自动同意，也不代替玩家上报。
         mkButton(root, '同意并继续', 0, -118, () => finish('agree'),
-            { variant: 'primary', width: W - 200, height: 76, fontSize: 25, icon: 'check' });
+            { variant: 'primary', width: W - 200, height: 76, fontSize: 26, icon: 'check' });
         mkButton(root, '拒绝，仅本地游玩', 0, -210, () => finish('disagree'),
-            { variant: 'secondary', width: W - 200, height: 68, fontSize: 23 });
+            { variant: 'secondary', width: W - 200, height: 68, fontSize: 22 });
         this.wxPrivacyRoot = root;
         if (this.wxProfileRefresh) this.wxProfileRefresh();
         // 曝光上报只用于展示隐私说明，不等于同意。
@@ -859,7 +881,7 @@ export class GameRoot extends Component {
             { bold: true, wrap: false });
         costLabel.overflow = Label.Overflow.SHRINK;
         const plus = mkCard(card, P.plusX, 0, P.plusSize, P.plusSize, {
-            fill: cost === null ? '#3A3D42' : '#3E8C70',
+            fill: cost === null ? METAL.raised : STATE.plusFill,
             topFill: cost === null ? '#4A4E55' : '#6DBB96',
             stroke: cost === null ? '#6A6F78' : '#9BDDC0',
             strokeWidth: 1.5, radius: 7, shadow: false,
@@ -1045,14 +1067,18 @@ export class GameRoot extends Component {
                 this.showMenu();
             });
         const stageNameLabel = mkLabel(switchBar, `第 ${selectedStage} 关`,
-            28, '#FFF4DF', 0, 8, 160, 36, { bold: true, wrap: false, outline: true });
+            TYPE.h3, UI.text, 0, 8, 160, 36, { bold: true, wrap: false, outline: true });
         stageNameLabel.overflow = Label.Overflow.SHRINK;
-        mkLabel(switchBar, `最高波数 ${bestWave}`, 16, '#4BE36B', 0, -18, 160, 20,
+        mkLabel(switchBar, `最高波数 ${bestWave}`, TYPE.caption, STATE.success, 0, -18, 160, 20,
             { align: 'center', bold: true, wrap: false, outline: true });
 
         // 左右侧边栏（排行/成长/邮件/设置 与 商店/抽奖/签到/挂机）
         const leftX = -W / 2 + 58, rightX = W / 2 - 58;
         this.mkMenuIcon(root, 'rank', leftX, top - 315, '排行榜', () => this.showLeaderboard());
+        this.mkMenuIcon(root, 'share', leftX, top - 420, '分享', () => {
+            const ok = shareAppMessage({ title: `碎链者 · 我已推进到第 ${Math.max(1, Object.keys(save.stageProgress || {}).length)} 关，来挑战我` });
+            if (!ok) this.toast('分享需在微信小游戏中打开');
+        });
         this.mkMenuIcon(root, 'growth', leftX, top - 520, '成长',
             () => this.showAchievements(), { badge: getClaimableStageCount() > 0 });
         this.mkMenuIcon(root, 'mail', leftX, top - 625, '邮件', () => this.showMail());
@@ -1099,8 +1125,8 @@ export class GameRoot extends Component {
         const attrFirstY = panelCenterY + AP.firstRowY;
         const attrRowGap = AP.rowGap;
         mkCard(root, 0, panelCenterY, AP.width, AP.height, {
-            fill: '#2B2D30', topFill: '#3A3D42', bottomFill: '#1F2124',
-            stroke: '#565A61', strokeWidth: 1.6, radius: 5, shadow: false,
+            fill: METAL.base, topFill: METAL.raised, bottomFill: METAL.well,
+            stroke: METAL.edgeSoft, strokeWidth: 1.6, level: 'card', shadow: false,
         });
         const accountLevelBtn = mkNode(root, 'AccountLevel', -242, barY, 190, 52);
         const levelHelp = mkNode(accountLevelBtn, 'LevelHelp', -79, 0, 30, 30);
@@ -1109,7 +1135,7 @@ export class GameRoot extends Component {
         helpG.circle(0, 0, 12); helpG.fill();
         helpG.lineWidth = 1.6; helpG.strokeColor = uiHex('#C9AC6C', 255);
         helpG.circle(0, 0, 12); helpG.stroke();
-        mkLabel(levelHelp, '?', 19, '#F4D88E', 0, 1, 24, 24,
+        mkLabel(levelHelp, '?', TYPE.bodyS, '#F4D88E', 0, 1, 24, 24,
             { bold: true, wrap: false });
         tap(levelHelp, () => this.showAccountLevel());
         const levelTitle = mkLabel(accountLevelBtn,
@@ -1133,7 +1159,7 @@ export class GameRoot extends Component {
         levelCostLabel.overflow = Label.Overflow.SHRINK;
 
         const levelPlus = mkCard(root, AP.levelPlusX, barY, AP.levelPlusSize, AP.levelPlusSize, {
-            fill: levelCost === null ? '#3A3D42' : '#3E8C70',
+            fill: levelCost === null ? METAL.raised : STATE.plusFill,
             topFill: levelCost === null ? '#4A4E55' : '#72C29C',
             stroke: levelCost === null ? '#6A6F78' : '#A6E0C3', radius: 8, shadow: false,
         });
@@ -1246,7 +1272,7 @@ export class GameRoot extends Component {
             setCloudEnabled(true);
             if (root.isValid) root.destroy();
             this.showMenu();
-        }, { variant: 'primary', width: btnW, height: 76, fontSize: 25, icon: 'check' });
+        }, { variant: 'primary', width: btnW, height: 76, fontSize: 26, icon: 'check' });
 
         mkButton(root, '仅本地游玩', 0, -206, () => {
             save.privacyConsent = 'local';
@@ -1254,7 +1280,7 @@ export class GameRoot extends Component {
             setCloudEnabled(false);
             if (root.isValid) root.destroy();
             this.showMenu();
-        }, { variant: 'secondary', width: btnW, height: 68, fontSize: 23 });
+        }, { variant: 'secondary', width: btnW, height: 68, fontSize: 22 });
     }
 
     // ===== 微信头像：只加载授权或榜单记录返回的 qlogo 图片 =====
@@ -1470,8 +1496,8 @@ export class GameRoot extends Component {
                 category: archived ? '旧版' : '',
                 color: archived ? '#8B867D' : '#D9B26A',
                 icon: BATTLE_CARD_ICONS[def.key] || 'bolt',
-                image: this.sf(`skill/${def.key === 'lifesteal' ? 'cardLifesteal' : def.key}`),
-                artKey: def.key === 'lifesteal' ? 'cardLifesteal' : def.key,
+                image: this.skillArt(def.key),
+                artKey: GD.cardArtKey(def.key),
                 levelText: archived ? `旧版最高 ${best}` : `历史最高 ${best}`,
                 valueText: `上限 ${def.maxLv}`,
                 cost: null,
@@ -1635,12 +1661,12 @@ export class GameRoot extends Component {
             // 角标在头像之后绘制；技能卡不显示分类标签，宠物与旧版状态保留。
             if (entry.category) {
                 mkChip(card, entry.category, COLLECTION_CARD_W / 2 - 39, cardH / 2 - 17,
-                    64, { color: entry.color, fill: '#100E0B', h: 22, fontSize: 11 });
+                    64, { color: entry.color, fill: '#100E0B', h: 26, fontSize: 14 });
             }
             if (entry.kind === 'pet' && entry.rarity) {
                 const rarityColor = PET_RARITY_COLORS[entry.rarity];
                 mkChip(card, entry.rarity, -COLLECTION_CARD_W / 2 + 31, cardH / 2 - 17,
-                    52, { color: rarityColor, fill: '#100E0B', h: 22, fontSize: 11 });
+                    52, { color: rarityColor, fill: '#100E0B', h: 26, fontSize: 14 });
             }
 
             if (petArt) {
@@ -1655,7 +1681,7 @@ export class GameRoot extends Component {
                 mkBar(card, 0, -40, 120, 10, entry.progress,
                     { track: '#090B09', from: '#8C7A35', to: '#F2DB63' });
             } else if (!petArt) {
-                fitLabel(card, entry.valueText, 13, '#D7C9B2', 0, -40, 142, 20);
+                fitLabel(card, entry.valueText, 14, '#D7C9B2', 0, -40, 142, 20);
             }
 
             const equippable = isEquippable(entry);
@@ -1699,8 +1725,8 @@ export class GameRoot extends Component {
             // 装配按钮与名称同一行；作为卡片子节点，touchEnd 停止冒泡，不会误开详情。
             if (equippable) {
                 const already = slots.indexOf(entry.key);
-                const btnFill = already >= 0 ? '#2C6A4E' : '#3A5470';
-                const btnStroke = already >= 0 ? '#7ECCA3' : '#8FAECC';
+                const btnFill = already >= 0 ? STATE.plusFill : METAL.raised;
+                const btnStroke = already >= 0 ? STATE.plusStroke : METAL.edge;
                 const btnX = 52;
                 const btnW = 46;
                 const equipBtn = mkCard(card, btnX, footerY, btnW, 26, {
@@ -1939,7 +1965,7 @@ export class GameRoot extends Component {
                 stroke: isCurrent ? '#E6C36D' : '#5B5A52',
                 strokeWidth: isCurrent ? 2 : 1.2, radius: 5, shadow: false,
             });
-            mkLabel(row, `Lv.${lv}`, 25, isCurrent ? '#FFF0BC' : reached ? '#B8AE9C' : '#8E8D86',
+            mkLabel(row, `Lv.${lv}`, TYPE.h3, isCurrent ? '#FFF0BC' : reached ? '#B8AE9C' : '#8E8D86',
                 -178, 0, 130, 38, { bold: true, wrap: false });
             mkLabel(row, accountTitle(lv), 21, isCurrent ? '#FFF0BC' : reached ? '#C8BDA9' : '#9B9A92',
                 36, 13, 238, 32, { bold: isCurrent, wrap: false });
@@ -2099,7 +2125,7 @@ export class GameRoot extends Component {
             ? '今日已签到'
             : `领取今日${GameRoot.signRewardButtonText(status.reward)}`;
         mkButton(ov, btnText, 0, -H / 2 + 130, () => this.claimDailyAndRefresh(), {
-            width: Math.min(520, W - 96), height: 68, fontSize: 25,
+            width: Math.min(520, W - 96), height: 68, fontSize: 26,
             variant: status.claimedToday ? 'disabled' : 'primary',
             enabled: !status.claimedToday,
         });
@@ -2286,11 +2312,11 @@ export class GameRoot extends Component {
             const daily = getDungeonDailyStatus(shown.kind);
             const canChallenge = unlocked && daily.remaining > 0;
             const card = mkCard(list.content, 0, y, cardW, cardH, {
-                fill: unlocked ? '#565344' : '#34332E',
-                topFill: unlocked ? '#746C56' : '#45433B',
-                bottomFill: unlocked ? '#302F28' : '#1D1D1A',
-                stroke: unlocked ? '#A29472' : '#5E594C',
-                strokeWidth: 2, radius: 7, shadow: true,
+                fill: '#1C1711',
+                topFill: unlocked ? '#2A2118' : '#241E18',
+                bottomFill: METAL.well,
+                stroke: unlocked ? UI.goldDeep : METAL.edgeSoft,
+                strokeWidth: 1.35, level: 'card',
             });
             const rivets = mkNode(card, 'Rivets', 0, 0, cardW, cardH);
             const rg = rivets.addComponent(Graphics);
@@ -2307,11 +2333,11 @@ export class GameRoot extends Component {
             const leftW = 218;
             const leftX = -cardW / 2 + 16 + leftW / 2;
             const left = mkCard(card, leftX, 7, leftW, 238, {
-                fill: unlocked ? '#8C7D5F' : '#555044',
-                topFill: unlocked ? '#B0A07B' : '#6A6353',
-                bottomFill: unlocked ? '#5D533F' : '#302E28',
-                stroke: unlocked ? '#C7B58B' : '#77705F',
-                strokeWidth: 1.8, radius: 5, shadow: false,
+                fill: METAL.well,
+                topFill: METAL.raised,
+                bottomFill: METAL.well,
+                stroke: unlocked ? METAL.edge : METAL.edgeSoft,
+                strokeWidth: 1, level: 'well', shadow: false,
             });
             mkLabel(left, GD.dungeonKindName(kind), 26, unlocked ? '#FFF0D2' : '#AAA08D',
                 0, 91, leftW - 20, 38, { bold: true, wrap: false, outline: true });
@@ -2354,11 +2380,8 @@ export class GameRoot extends Component {
                 }
                 this.startDungeon(shown.id);
             }, {
-                width: rightW, height: 88, fontSize: 32,
-                variant: 'secondary',
-                palette: canChallenge
-                    ? { fill: '#3F766A', stroke: '#8FB8A3', text: '#FFF4DC' }
-                    : { fill: '#34332E', stroke: '#625C50', text: '#948A7A' },
+                width: rightW, height: 78, fontSize: TYPE.h3,
+                variant: canChallenge ? 'primary' : 'secondary',
                 strokeWidth: 1.8,
                 bind: (node, cb) => this.tapInView(list.view, node, cb),
             });
@@ -2429,7 +2452,7 @@ export class GameRoot extends Component {
                 : this.mkMainArtIcon(panel, currency.art, 0, 214, 76);
             if (art && !unlocked) art.color = new Color(120, 116, 108, 255);
             else if (!art) mkSigil(panel, currency.icon, 0, 214, 58, def.color, 240);
-            mkLabel(panel, def.name, 33, '#FFF0D6', 0, 150, panelW - 80, 46,
+            mkLabel(panel, def.name, TYPE.h2, '#FFF0D6', 0, 150, panelW - 80, 46,
                 { bold: true, wrap: false });
             mkChip(panel, `${def.tier} 阶试炼`, 0, 111, 128,
                 { color: def.color, fill: '#100D0B', h: 30, fontSize: 16 });
@@ -2492,8 +2515,17 @@ export class GameRoot extends Component {
             });
 
             const actionY = -H / 2 + 154;
-            mkButton(body, !unlocked ? '尚未解锁' : daily.remaining > 0 ? '开始挑战 · 消耗 1 次' : '今日次数已用完',
+            // 有未结账目时优先提供「放弃进行中的挑战」，否则挑战入口只会提示 busy
+            const pending = hasPendingAttempt();
+            mkButton(body, pending ? '放弃进行中的挑战'
+                : !unlocked ? '尚未解锁' : daily.remaining > 0 ? '开始挑战 · 消耗 1 次' : '今日次数已用完',
                 0, actionY, () => {
+                    if (pending) {
+                        const msg = abandonPendingAttempt();
+                        this.toast(msg || '没有进行中的挑战');
+                        if (msg) draw();
+                        return;
+                    }
                     if (!unlocked) {
                         this.toast(`请先通关主线第 ${def.unlockStage} 关`);
                         return;
@@ -2505,7 +2537,8 @@ export class GameRoot extends Component {
                     this.startDungeon(def.id);
                 }, {
                     width: W - 64, height: 74, fontSize: 26,
-                    variant: canChallenge ? 'primary' : 'secondary', enabled: unlocked,
+                    variant: pending || canChallenge ? 'primary' : 'secondary',
+                    enabled: pending ? true : unlocked,
                 });
             mkLabel(body, `今日剩余 ${daily.remaining}/${daily.limit} 次 · 进入即扣除，失败或退出不返还`,
                 15, UI.muted, 0, actionY - 49, W - 56, 26, { wrap: false });
@@ -2522,32 +2555,44 @@ export class GameRoot extends Component {
             return;
         }
         this.stageStarting = true;
-        const begun = beginDungeonAttempt(id);
-        if (!begun.ok) {
+        let attemptId = '';
+        try {
+            const begun = beginDungeonAttempt(id);
+            if (!begun.ok) {
+                const reason = (begun as {
+                    ok: false; reason: 'invalid' | 'locked' | 'busy' | 'exhausted';
+                }).reason;
+                this.toast(reason === 'locked' ? '该难度尚未解锁'
+                    : reason === 'busy' ? '已有正在结算的挑战'
+                        : reason === 'exhausted' ? '今日挑战次数已用完，0 点重置' : '副本不存在');
+                return;
+            }
+            attemptId = begun.attempt.id;
+            if (this.menuRoot && this.menuRoot.isValid) this.menuRoot.destroy();
+            this.menuRoot = null;
+            if (this.overlay && this.overlay.isValid) this.overlay.destroy();
+            this.overlay = null;
+            this.overlayBack = null;
+            if (this.resultRoot && this.resultRoot.isValid) this.resultRoot.destroy();
+            this.resultRoot = null;
+            this.battle = new Battle(this.root!, this.sfs,
+                (r: BattleResult) => this.showResult(r),
+                this.heroEffect,
+                this.fxEffect,
+                { def: begun.def, attemptId: begun.attempt.id, dungeon: true },
+            );
+        } catch (e) {
+            // 战斗构造异常：回滚账目与当日次数，清掉半成品战斗层
+            console.error('[battle] 副本启动失败', e);
+            if (attemptId) rollbackDungeonAttempt(attemptId);
+            const leftover = this.root && this.root.isValid ? this.root.getChildByName('Battle') : null;
+            if (leftover && leftover.isValid) leftover.destroy();
+            this.battle = null;
+            this.toast('战斗启动失败，已退还本次次数');
+            this.showMenu();
+        } finally {
             this.stageStarting = false;
-            const reason = (begun as {
-                ok: false; reason: 'invalid' | 'locked' | 'busy' | 'exhausted';
-            }).reason;
-            this.toast(reason === 'locked' ? '该难度尚未解锁'
-                : reason === 'busy' ? '已有正在结算的挑战'
-                    : reason === 'exhausted' ? '今日挑战次数已用完，0 点重置' : '副本不存在');
-            return;
         }
-        if (this.menuRoot && this.menuRoot.isValid) this.menuRoot.destroy();
-        this.menuRoot = null;
-        if (this.overlay && this.overlay.isValid) this.overlay.destroy();
-        this.overlay = null;
-        this.overlayBack = null;
-        if (this.resultRoot && this.resultRoot.isValid) this.resultRoot.destroy();
-        this.resultRoot = null;
-        this.battle = new Battle(this.root!, this.sfs,
-            (r: BattleResult) => this.showResult(r),
-            () => this.backToMenu(),
-            this.heroEffect,
-            this.fxEffect,
-            { def: begun.def, attemptId: begun.attempt.id, dungeon: true },
-        );
-        this.stageStarting = false;
     }
 
     // 最高已解锁关卡：解锁规则要求前一关通关，异常进度时也至少保留第 1 关。
@@ -2593,10 +2638,21 @@ export class GameRoot extends Component {
             18, unlocked ? '#FFFFFF' : '#F0A092', 0, -205, W - 110, 28, { wrap: false });
 
         const actionY = -H / 2 + 154;
-        mkButton(ov, `开始游戏 · ${STAMINA_COST_PER_RUN} 体力`, 0, actionY, () => {
+        // 有未结账目时，出征位改成「放弃进行中的挑战」：否则只会一直提示 busy
+        const pending = hasPendingAttempt();
+        mkButton(ov, pending ? '放弃进行中的挑战' : `开始游戏 · ${STAMINA_COST_PER_RUN} 体力`, 0, actionY, () => {
+            if (pending) {
+                const msg = abandonPendingAttempt();
+                this.toast(msg || '没有进行中的挑战');
+                if (msg) this.showSortie(selected);
+                return;
+            }
             if (!unlocked) { this.toast('请先通关上一关'); return; }
             this.startStage(selected);
-        }, { width: 420, height: 74, fontSize: 27, variant: 'primary', enabled: unlocked });
+        }, {
+            width: 420, height: 74, fontSize: 27,
+            variant: pending ? 'danger' : 'primary', enabled: pending ? true : unlocked,
+        });
         mkLabel(ov, `当前体力 ${GD.formatNum(save.stamina)} / ${STAMINA_MAX} · 体力不足时无法出征`,
             17, UI.muted, 0, actionY - 54, W - 80, 28, { wrap: false });
         this.mkReturnButton(ov, () => this.goBack(), -W / 2 + 124, 268);
@@ -2606,37 +2662,50 @@ export class GameRoot extends Component {
     private startStage(id: number): void {
         if (this.stageStarting) return;
         this.stageStarting = true;
-        if (!spendStaminaForRun()) {
+        let attemptId = '';
+        let charged = false;
+        try {
+            if (!spendStaminaForRun()) {
+                this.showStaminaShortage();
+                return;
+            }
+            charged = true;
+            const begun = beginStageAttempt(id);
+            if (!begun.ok) {
+                // 关卡校验失败时退回本次体力，避免无法挑战仍扣体力。
+                refundStaminaForRun();
+                const reason = (begun as { ok: false; reason: 'invalid' | 'locked' | 'busy' }).reason;
+                this.toast(reason === 'locked' ? '请先通关上一关'
+                    : reason === 'busy' ? '已有正在结算的关卡挑战' : '关卡不存在');
+                return;
+            }
+            attemptId = begun.attempt.id;
+            if (this.menuRoot && this.menuRoot.isValid) this.menuRoot.destroy();
+            this.menuRoot = null;
+            if (this.overlay && this.overlay.isValid) this.overlay.destroy();
+            this.overlay = null;
+            this.overlayBack = null;
+            if (this.resultRoot && this.resultRoot.isValid) this.resultRoot.destroy();
+            this.resultRoot = null;
+            this.battle = new Battle(this.root!, this.sfs,
+                (r: BattleResult) => this.showResult(r),
+                this.heroEffect,
+                this.fxEffect,
+                { def: begun.def, attemptId: begun.attempt.id },
+            );
+        } catch (e) {
+            // 战斗构造异常：回滚账目与体力，清掉半成品战斗层，避免本会话永久 busy
+            console.error('[battle] 关卡启动失败', e);
+            if (attemptId) rollbackStageAttempt(attemptId);
+            if (charged) refundStaminaForRun();
+            const leftover = this.root && this.root.isValid ? this.root.getChildByName('Battle') : null;
+            if (leftover && leftover.isValid) leftover.destroy();
+            this.battle = null;
+            this.toast('战斗启动失败，已退还体力');
+            this.showMenu();
+        } finally {
             this.stageStarting = false;
-            this.showStaminaShortage();
-            return;
         }
-        const begun = beginStageAttempt(id);
-        if (!begun.ok) {
-            // 关卡校验失败时退回本次体力，避免无法挑战仍扣体力。
-            save.stamina += STAMINA_COST_PER_RUN;
-            persist();
-            this.stageStarting = false;
-            const reason = (begun as { ok: false; reason: 'invalid' | 'locked' | 'busy' }).reason;
-            this.toast(reason === 'locked' ? '请先通关上一关'
-                : reason === 'busy' ? '已有正在结算的关卡挑战' : '关卡不存在');
-            return;
-        }
-        if (this.menuRoot && this.menuRoot.isValid) this.menuRoot.destroy();
-        this.menuRoot = null;
-        if (this.overlay && this.overlay.isValid) this.overlay.destroy();
-        this.overlay = null;
-        this.overlayBack = null;
-        if (this.resultRoot && this.resultRoot.isValid) this.resultRoot.destroy();
-        this.resultRoot = null;
-        this.battle = new Battle(this.root!, this.sfs,
-            (r: BattleResult) => this.showResult(r),
-            () => this.backToMenu(),
-            this.heroEffect,
-            this.fxEffect,
-            { def: begun.def, attemptId: begun.attempt.id },
-        );
-        this.stageStarting = false;
     }
 
     private backToMenu(): void {
@@ -2662,7 +2731,7 @@ export class GameRoot extends Component {
             fill: '#3A3428', topFill: '#74674D', bottomFill: '#211E17',
             stroke: '#C0AC7D', strokeWidth: 2, radius: 7, shadow: false,
         });
-        mkLabel(titlePlate, '设 置', 38, '#F2E8D2', 0, 1, panelW - 140, 52,
+        mkLabel(titlePlate, '设 置', TYPE.h2, '#F2E8D2', 0, 1, panelW - 140, 52,
             { bold: true, wrap: false, outline: true });
         for (const sx of [-1, 1]) {
             mkRect(ov, '#8A7754', sx * (panelW / 2 - 19), panelY + panelH / 2 - 18, 10, 10, 255, 5);
@@ -2783,7 +2852,7 @@ export class GameRoot extends Component {
         const W = this.W, H = this.H;
         const wrap = mkNode(ov, 'ClearDataConfirm', 0, 0, W, H);
         wrap.addComponent(BlockInputEvents);
-        mkRect(wrap, '#000000', 0, 0, W, H, 205);
+        mkScrim(wrap, W, H, { edgeAlpha: 165 });
         const panel = mkCard(wrap, 0, 20, 570, 350, {
             fill: '#17140F', topFill: '#34231C', bottomFill: '#0B0B09',
             stroke: '#A34B3E', strokeWidth: 2, glow: '#E06A5A', glowAlpha: 30,
@@ -2885,7 +2954,7 @@ export class GameRoot extends Component {
                 if (res.ok) this.lbCache = {};
                 this.toast(res.msg);
             });
-        }, { variant: agreed ? 'danger' : 'disabled', width: cardW, height: 76, fontSize: 23, enabled: agreed });
+        }, { variant: agreed ? 'danger' : 'disabled', width: cardW, height: 76, fontSize: 22, enabled: agreed });
 
         mkLabel(ov, '删除只清理云端榜单记录，本机战绩与存档不受影响。', 17, UI.dim,
             0, delY - 68, cardW, 40, { lineHeight: 24 });
@@ -3251,9 +3320,9 @@ export class GameRoot extends Component {
         const machineH = Math.max(610, machineTop - machineBottom);
         const machineCY = (machineTop + machineBottom) / 2;
         mkCard(ov, 0, machineCY, panelW, machineH, {
-            fill: '#0D0C09', topFill: '#2A2115', bottomFill: '#070706',
-            stroke: '#79633E', strokeWidth: 2.2, radius: 18,
-            glow: '#B99A5C', glowAlpha: 20, shadow: false,
+            fill: METAL.base, topFill: METAL.raised, bottomFill: METAL.well,
+            stroke: METAL.edge, strokeWidth: 2, level: 'modal',
+            glow: CHAIN.gold, glowAlpha: 16, shadow: false,
         });
         // 面板空白处拦截触摸，避免点格子之间的空隙穿透到下层界面。
         const panelBlock = mkNode(ov, 'ShopPanelInput', 0, machineCY, panelW - 16, machineH - 16);
@@ -3386,16 +3455,16 @@ export class GameRoot extends Component {
         const machineH = Math.max(610, machineTop - machineBottom);
         const machineCY = (machineTop + machineBottom) / 2;
         mkCard(ov, 0, machineCY, 574, machineH, {
-            fill: '#A77B24', topFill: '#E1BF55', bottomFill: '#76571C',
-            stroke: '#F2D77C', strokeWidth: 2.4, radius: 30,
-            glow: '#D8B76A', glowAlpha: 28, shadow: false,
+            fill: METAL.base, topFill: METAL.raised, bottomFill: METAL.well,
+            stroke: METAL.edge, strokeWidth: 2, level: 'modal',
+            glow: CHAIN.gold, glowAlpha: 18, shadow: false,
         });
         for (const sx of [-1, 1]) {
             for (const sy of [-1, 1]) {
                 const screw = mkNode(ov, 'MachineScrew', sx * 258, machineCY + sy * (machineH / 2 - 28), 22, 22);
                 const g = screw.addComponent(Graphics);
-                g.fillColor = uiHex('#6C5425', 255); g.circle(0, 0, 9); g.fill();
-                g.strokeColor = uiHex('#F4DC8B', 190); g.lineWidth = 1.5; g.circle(0, 0, 9); g.stroke();
+                g.fillColor = uiHex(CHAIN.dark, 255); g.circle(0, 0, 7); g.fill();
+                g.strokeColor = uiHex(CHAIN.hi, 190); g.lineWidth = 1.2; g.circle(0, 0, 7); g.stroke();
                 g.moveTo(-4, 0); g.lineTo(4, 0); g.stroke();
             }
         }
@@ -3459,7 +3528,7 @@ export class GameRoot extends Component {
         });
         mkLabel(ov, '免费次数', 18, '#C8D2D0', 0, centerY + centerH / 2 - 32, 180, 26,
             { wrap: false });
-        mkLabel(ov, `${free.charges}/${free.max}`, 43, '#FFF0A8', 0, centerY + 8, 190, 54,
+        mkLabel(ov, `${free.charges}/${free.max}`, TYPE.h1, '#FFF0A8', 0, centerY + 8, 190, 54,
             { bold: true, wrap: false });
         const statusLabel = mkLabel(ov, free.charges >= free.max ? '次数已满' : '下次恢复',
             16, '#9FE2B0', 0, centerY - 43, 180, 24, { wrap: false });
@@ -3484,12 +3553,11 @@ export class GameRoot extends Component {
         mkButton(ov, free.canDraw ? `GO · 免费 ${free.charges}` : 'GO · 恢复中', 0, goY, () => {
             this.performGacha(1, true);
         }, {
-            width: 396, height: 108, fontSize: 42,
-            variant: free.canDraw ? 'primary' : 'disabled',
-            palette: free.canDraw ? { fill: '#B92D22', stroke: '#FFD45E', text: '#FFE27A' } : undefined,
-            strokeWidth: 3,
+            width: 396, height: 92, fontSize: TYPE.h2,
+            variant: free.canDraw ? 'hero' : 'disabled',
+            strokeWidth: 2.4,
         });
-        mkLabel(ov, `每2小时恢复1次 · 最多存${GACHA_FREE_MAX}次`, 15, '#5F471B',
+        mkLabel(ov, `每2小时恢复1次 · 最多存${GACHA_FREE_MAX}次`, TYPE.micro, UI.dim,
             0, machineBottom + 177, 420, 24, { bold: true, wrap: false });
 
         const paidY = machineBottom - 40;
@@ -3542,7 +3610,7 @@ export class GameRoot extends Component {
         const W = this.W, H = this.H;
         const parent = this.overlay;
         if (!parent || !parent.isValid) return;
-        const layer = mkRect(parent, '#000000', 0, 0, W, H, 185);
+        const layer = mkScrim(parent, W, H, { edgeAlpha: 150 });
         layer.name = 'GachaResult';
         layer.addComponent(BlockInputEvents);
 
@@ -4081,7 +4149,9 @@ export class GameRoot extends Component {
         const listTop = top - 224;
         const listBottom = -H / 2 + 104;
         const listH = Math.max(150, listTop - listBottom);
-        const tracks = STAGE_REWARDS.map(def => getStageRewardProgress(def.stage));
+        const tracks = STAGE_REWARDS
+            .map(def => getStageRewardProgress(def.stage))
+            .filter((p): p is NonNullable<typeof p> => p !== null);
         const contentH = tracks.length * (rowH + gap) + 42;
         const maxScroll = Math.max(0, contentH - listH);
         let offset = Math.max(0, Math.min(maxScroll, Math.floor(initialOffset) || 0));
@@ -4209,8 +4279,8 @@ export class GameRoot extends Component {
             const def = MATRIX_DEFS[kind];
             const x = kind === 'ult' ? -174 : 174;
             mkCard(list.content, x, cy(panelCenterD), 342, panelH, {
-                fill: '#2B2D30', topFill: '#3A3D42', bottomFill: '#1F2124',
-                stroke: '#565A61', strokeWidth: 1.6, radius: 5, shadow: false,
+                fill: METAL.base, topFill: METAL.raised, bottomFill: METAL.well,
+                stroke: METAL.edgeSoft, strokeWidth: 1.6, level: 'card', shadow: false,
             });
             def.stats.filter(stat => !stat.legacy).forEach((stat, i) => {
                 const y = cy(panelTopD + panelPadY + rowH / 2 + i * (rowH + rowGap));
@@ -4352,7 +4422,7 @@ export class GameRoot extends Component {
             P.costX, 0, P.costW - 6, 36, { bold: true, wrap: false });
         costLabel.overflow = Label.Overflow.SHRINK;
         const plus = mkCard(card, P.plusX, 0, P.plusSize, P.plusSize, {
-            fill: cost === null ? '#3A3D42' : '#3E8C70',
+            fill: cost === null ? METAL.raised : STATE.plusFill,
             topFill: cost === null ? '#4A4E55' : '#6DBB96',
             stroke: cost === null ? '#6A6F78' : '#9BDDC0',
             strokeWidth: 1.5, radius: 7, shadow: false,
@@ -4385,7 +4455,7 @@ export class GameRoot extends Component {
         root.addComponent(BlockInputEvents);
         this.resultRoot = root;
         coverSprite(root, this.sf('bg/result_dawn') || this.sf('bg/main_blood') || this.sf('bg/result'), W, H);
-        mkRect(root, '#080706', 0, 0, W, H, 196);
+        mkScrim(root, W, H, { edgeAlpha: 150 });
         const won = stage.won;
         const compact = H < 760;
         mkChip(root, `${GD.dungeonKindName(def.kind)} · ${def.tier} 阶`, 0, top - 54, 260,
@@ -4483,7 +4553,7 @@ export class GameRoot extends Component {
         root.addComponent(BlockInputEvents);
         this.resultRoot = root;
         coverSprite(root, this.sf('bg/result_dawn') || this.sf('bg/main_blood') || this.sf('bg/result'), W, H);
-        mkRect(root, '#080706', 0, 0, W, H, 196);
+        mkScrim(root, W, H, { edgeAlpha: 150 });
         const won = stage.won;
         const compact = H < 760;
         mkChip(root, `第 ${def.id} 关`, 0, top - 54, 180,
@@ -4573,6 +4643,15 @@ export class GameRoot extends Component {
             mkButton(root, actions[0].text, 0, actionY, actions[0].cb,
                 { variant: 'primary', width: W - 64, height: btnH, fontSize: 26 });
         }
+        // 微信分享：结算页一键分享战果；非微信环境给出提示
+        const shareY = actionY - btnH / 2 - 12 - 23;
+        const shareBtn = mkButton(root, '分享战果', 0, shareY, () => {
+            const ok = shareAppMessage({
+                title: resultShareText(won, def.id, stage.wave, Math.floor(r.kills || 0)),
+            });
+            if (!ok) this.toast('分享需在微信小游戏中打开');
+        }, { variant: 'ghost', width: 240, height: 46, fontSize: 19 });
+        if (!canShare()) shareBtn.active = false;
         animateScreenIn(root);
     }
 
@@ -4607,6 +4686,9 @@ export class GameRoot extends Component {
             const settled = settleStageAttempt(r.stage.attemptId, r.stage.won, r.timeSec, r.stage.wave, r.gold);
             if (settled) {
                 recordCardsBest(r.cards);
+                // 场次与最佳击杀只在这里写一次，避免重复结算重复计场
+                save.totalGames += 1;
+                save.bestKills = Math.max(save.bestKills, Math.floor(r.kills || 0));
                 persist();
                 submitRun({
                     kills: Math.floor(r.kills || 0), diff: Math.floor(r.diff || 0),

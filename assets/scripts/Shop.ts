@@ -27,17 +27,17 @@ export const SHOP_REFRESH_COST = 10;
 export const SHOP_ITEMS: ShopItemDef[] = [
     {
         key: 'gold_1000', name: '军资补给', amountText: '军资 +1000',
-        kind: 'gold', amount: 1000, basePrice: 40, discount: 0.7, dailyLimit: 3,
+        kind: 'gold', amount: 1000, basePrice: 5, discount: 0.7, dailyLimit: 3,
         rarity: 'common', color: '#D8B76A', icon: 'coin',
     },
     {
         key: 'gold_5000', name: '军资箱', amountText: '军资 +5000',
-        kind: 'gold', amount: 5000, basePrice: 180, discount: 0.7, dailyLimit: 2,
+        kind: 'gold', amount: 5000, basePrice: 22, discount: 0.7, dailyLimit: 2,
         rarity: 'rare', color: '#55B9F4', icon: 'coin',
     },
     {
         key: 'gold_15000', name: '军资大箱', amountText: '军资 +15000',
-        kind: 'gold', amount: 15000, basePrice: 460, discount: 0.8, dailyLimit: 1,
+        kind: 'gold', amount: 15000, basePrice: 57, discount: 0.8, dailyLimit: 1,
         rarity: 'legend', color: '#E6B85C', icon: 'coin',
     },
     {
