@@ -48,6 +48,8 @@ import { BattleDamage } from './battle/battleDamage';
 import type { BattleDamageHost } from './battle/battleDamage';
 import { BattleDirector } from './battle/battleDirector';
 import type { BattleDirectorHost } from './battle/battleDirector';
+import { BattleScene } from './battle/battleScene';
+import type { BattleSceneHost } from './battle/battleScene';
 
 import {
     BATTLE_BOTTOM_LIFT, BATTLE_ITEM_SIGILS, BATTLE_TOP_GAP, BattleResult, BG_THEMES, BITE_INTERVAL_MS, BITE_WINDUP_MS, BLADE_HIT_DAMAGE, BladeWave, Blood, BLOOD_MAX, Boss, BOSS_TEMP_TINT, BossClawFx, BossTier, BOTTOM_RAIL_H, CHARGE_DASH_MS, CHARGE_DASH_SPEED, CHARGE_RECOVER_MS, CHARGE_TRIGGER_DIST, CHARGE_WINDUP_MS, Chest, CHEST_MAX, CONTACT_CAP_MULT, CONTACT_HP_CAP_RATIO, DARK_MOB_ART_ENABLED, DARK_MOB_HEIGHT, DEATH_ANIM_MAX, DeathAnim, DIFF_ATK_GROWTH, DIFF_GROWTH, DUNGEON_BOSS_ENRAGE_SEC, DUNGEON_GATE_STUN_MS, DungeonMechanic, DungeonMechanicKind, FLOAT_MAX, FloatText, GROUND_Y, HERO_RATIO, HERO_RING_CY, HERO_RING_LW_CORE, HERO_RING_LW_GLOW, HERO_RING_LW_MID, HERO_RING_R, HP_GROWTH_BONUS_PER_5, HP_GROWTH_PER_LEVEL, HUD_BANNER_BLOCK_H, HUD_TOP_LIFT, HUNT_BALLISTA_MAX_CHARGE, HUNT_STOMP_DAMAGE_RATIO, HUNT_STOMP_INTERRUPT_STAGGER_MS, HUNT_STOMP_WINDUP_MS, K, LANE_MARGIN, LEARNED_SKILL_DOWN, LEARNED_SKILL_ROW_STEP, MOB_ART_SCALE, MOB_BEHAVIOR_CAP, MOB_BEHAVIOR_SCALE, MOB_BEHAVIOR_TINT, MOB_FOOT_ANCHOR, MOB_HARD_CAP, MOB_NODE_POOL_MAX, MOB_NORMAL_BY_KIND, MOB_NORMAL_EXTRA_RATE, MOB_TIER_ATK, MOB_TIER_HP, MOB_TIER_KILLS, MOB_TIER_SCALE, MOB_TIER_SETS, MOB_TIER_WEIGHT, MobBehavior, MobProjectile, Monster, MONSTER_ENTRY_DROP, PLACEHOLDER_BODY, PROJ_HARD_CAP, PROJ_HIT_R, PROJ_SPEED, RAGE_ICON_TRIM, RAGE_WAVE_SCALE, REVIVE_CLEAR_RATIO, RUN_CARD_REROLL_COST, SEPARATE_CELL, SEPARATE_VERTICAL_RATIO, Shock, SHOOTER_INTERVAL_MS, SHOOTER_STANDOFF, SKILL_BTN_DROP, SKILL_CHEST_MAX, SKILL_ICON_CY, SKILL_ICON_D, SKILL_RING_PAD, SkillChest, SKIN_HEAD_CROP, SKIN_SLASH_ALIGN, SLOW_RATIO, Spark, SPAWN_ALPHA_MIN, SPAWN_GUARD_ELITE_MS, SPAWN_GUARD_MOB_MS, SPEED_LABELS, SPEED_TIERS, SPLIT_CHILD_HP, SPLIT_CHILD_SCALE, StageBattleConfig, ULT_ICON_TRIM, ULT_WAVE_SCALE, WAVE_ACTIVE_MAX, WaveRewardToast, WEAPON_ANCHOR_Y, WEAPON_FIRST_DELAY_MS, WEAPON_LEN, WEAPON_SKILL_DAMAGE_MULT,
@@ -330,7 +332,7 @@ export class Battle {
         // 底部/两侧边框压在世界与技能特效之下，刀光可以从边框上沿通过
         this.railLayer = mkNode(this.layer, 'RailLayer', 0, 0, this.W, this.H);
         this.world = mkNode(this.layer, 'World', 0, 0, this.W, this.H);
-        this.buildCave();
+        this.sceneSys.buildCave();
         this.fxBack = mkNode(this.world, 'FxBack');
         this.pickupLayer = mkNode(this.world, 'Pickups');
         // 贴地霜冻层：压在怪物下方，一只怪一个椭圆，整层共用一个 Graphics
@@ -341,7 +343,7 @@ export class Battle {
         // 底部链条牢笼栅栏：压在所有怪物之上，怪只能隔着栅栏攻击
         this.fenceNode = mkNode(this.world, 'Fence');
         this.fenceY = GROUND_Y + BATTLE_BOTTOM_LIFT + 58 * K + this.battleStageLift();
-        this.drawFence();
+        this.sceneSys.drawFence();
         // 按需求隐藏底部栅栏外观；fenceTopY 仍作为怪物停步与攻击距离基准。
         this.fenceNode.active = false;
         // 弹丸层：在栅栏之上、刀光之下，刀光可以正常拦截
@@ -359,6 +361,7 @@ export class Battle {
         this.shotSys = new BattleProjectile(this as unknown as BattleProjectileHost);
         this.dmgSys = new BattleDamage(this as unknown as BattleDamageHost);
         this.dirSys = new BattleDirector(this as unknown as BattleDirectorHost);
+        this.sceneSys = new BattleScene(this as unknown as BattleSceneHost);
         // 人物背后的暖色光晕，增强底部站位的存在感（随立绘等比收缩）
         const auraSize = Math.round(260 * HERO_RATIO);
         const auraNode = mkNode(this.playerNode, 'Aura', 0, Math.round(30 * HERO_RATIO), auraSize, auraSize);
@@ -532,189 +535,10 @@ export class Battle {
     }
 
     // ===== 战斗背景：程序绘制五档通道材质 + 两侧暗黑边框 =====
-    private buildCave(): void {
-        const W = this.W, H = this.H;
-        this.floorG = mkNode(this.bgLayer, 'Floor').addComponent(Graphics);
-        const dungeon = this.dungeonDef();
-        if (dungeon) {
-            // 三类副本使用已有战场原图叠加在程序化地面上，形成独立场景色调。
-            const artKey = dungeon.kind === 'pet' ? 'bg/battle_toxic'
-                : dungeon.kind === 'skill' ? 'bg/battle_cold' : 'bg/battle_blood';
-            const art = coverSprite(this.bgLayer, this.sf(artKey), W, H);
-            setOpacity(art.node, 178);
-        }
-        this.buildLaneRails();
+    // ===== 场景绘制委托 =====
+    // 背景/地面材质/侧栏/底栏/围栏/镜头已拆到 battle/battleScene.ts。
+    private sceneSys!: BattleScene;
 
-        // 底部压暗，保证 HUD 与人物可读
-        const scrim = mkNode(this.bgLayer, 'Scrim');
-        const sgp = scrim.addComponent(Graphics);
-        const scrimH = Math.round(H * 0.24), rows = 48;
-        for (let i = 0; i < rows; i++) {
-            const t = i / (rows - 1);
-            sgp.fillColor = hex('#050403', Math.round(235 * Math.pow(1 - t, 1.9)));
-            sgp.rect(-W / 2, -H / 2 + i * scrimH / rows, W, scrimH / rows + 1);
-            sgp.fill();
-        }
-
-        const g = mkNode(this.bgLayer, 'Gradient').addComponent(Graphics);
-        const bands = 96;
-        const c0 = hex('#1a1410'), c1 = hex('#2a1a12'), c2 = hex('#0a0a0a');
-        const veilA = 80;
-        for (let i = 0; i < bands; i++) {
-            const t = i / (bands - 1);
-            const col = t < 0.6
-                ? this.mixColor(c0, c1, t / 0.6, veilA)
-                : this.mixColor(c1, c2, (t - 0.6) / 0.4, veilA);
-            g.fillColor = col;
-            g.rect(-W / 2, H / 2 - (i + 1) * H / bands, W, H / bands + 1);
-            g.fill();
-        }
-
-        // 火光颗粒
-        this.fireG = mkNode(this.bgLayer, 'Fire').addComponent(Graphics);
-
-        // 世界地面网格
-        const grid = mkNode(this.world, 'Grid').addComponent(Graphics);
-        grid.strokeColor = hex('#FFFFFF', 10);
-        grid.lineWidth = 1;
-        const spacing = 90 * K;
-        const gw = this.W * 2, gh = this.H * 1.6;
-        for (let x = 0; x <= gw; x += spacing) { grid.moveTo(x, 0); grid.lineTo(x, gh); }
-        for (let y = 0; y <= gh; y += spacing) { grid.moveTo(0, y); grid.lineTo(gw, y); }
-        grid.stroke();
-
-        this.applyBgTheme();
-    }
-
-    // 两侧窄边框：静态暗金铆钉，节点在 railLayer（世界层之下），刀光始终盖在边框上
-    private buildLaneRails(): void {
-        const W = this.W, H = this.H, M = LANE_MARGIN;
-        const fg = mkNode(this.railLayer, 'LaneRails', 0, 0, W, H);
-        for (const side of [-1, 1]) {
-            const node = mkNode(fg, side < 0 ? 'RailL' : 'RailR', side * (W / 2 - M / 2), 0, M, H);
-            this.drawSideRail(node.addComponent(Graphics), side, H, M);
-        }
-        const bh = BOTTOM_RAIL_H, bw = W - 2 * M;
-        const bn = mkNode(fg, 'RailBottom', 0, -H / 2 + bh / 2, bw, bh);
-        this.drawBottomRail(bn.addComponent(Graphics), bw, bh);
-    }
-
-    private drawSideRail(g: Graphics, side: number, H: number, M: number): void {
-        const k = M / 40;
-        const top = H / 2, bot = -H / 2;
-        g.fillColor = uiHex('#06070A');
-        g.rect(-M / 2, bot, M, H);
-        g.fill();
-        g.fillColor = uiHex('#22262E', 255);
-        g.rect(-M * 0.14, bot, M * 0.32, H);
-        g.fill();
-        g.fillColor = uiHex('#000000', 210);
-        g.rect(-M / 2, bot, M * 0.1, H);
-        g.fill();
-        const lineW = 2;
-        const innerX = side < 0 ? M / 2 - lineW : -M / 2;
-        g.fillColor = uiHex('#A17B36', 240);
-        g.rect(innerX, bot, lineW, H);
-        g.fill();
-        g.fillColor = uiHex('#E4C079', 120);
-        g.rect(side < 0 ? M / 2 - lineW - 1 : -M / 2 + lineW - 1, bot, 1, H);
-        g.fill();
-        for (let y = bot + 56; y < top - 40; y += 170) {
-            g.fillColor = uiHex('#262B34');
-            g.rect(-1.5, y, 3, 100 * k);
-            g.fill();
-        }
-        for (let y = bot + 40; y < top - 40; y += 360) {
-            this.drawBeastEmblem(g, y, M, 16 * k);
-        }
-    }
-
-    // 侧边兽面徽记：铁箍横档 + 菱形金框 + 内部双角兽面 + 铆钉
-    private drawBeastEmblem(g: Graphics, y: number, M: number, ch: number): void {
-        const k = ch / 16;
-        g.fillColor = uiHex('#2A2E36');
-        g.rect(-M / 2, y - 4, M, 8);
-        g.fill();
-        g.fillColor = uiHex('#0B0C10');
-        g.moveTo(0, y + 56 * k);
-        g.lineTo(ch, y + 22 * k);
-        g.lineTo(0, y - 12 * k);
-        g.lineTo(-ch, y + 22 * k);
-        g.close();
-        g.fill();
-        g.strokeColor = uiHex('#B08A44', 235);
-        g.lineWidth = 1.6;
-        g.moveTo(0, y + 56 * k);
-        g.lineTo(ch, y + 22 * k);
-        g.lineTo(0, y - 12 * k);
-        g.lineTo(-ch, y + 22 * k);
-        g.close();
-        g.stroke();
-        g.fillColor = uiHex('#8F6A2E', 200);
-        g.moveTo(0, y + 40 * k);
-        g.lineTo(6.5 * k, y + 22 * k);
-        g.lineTo(0, y + 10 * k);
-        g.lineTo(-6.5 * k, y + 22 * k);
-        g.close();
-        g.fill();
-        g.fillColor = uiHex('#9AA1AE', 200);
-        g.circle(-7 * k, y, 1.5);
-        g.fill();
-        g.circle(7 * k, y, 1.5);
-        g.fill();
-    }
-
-    private drawBottomRail(g: Graphics, bw: number, bh: number): void {
-        g.fillColor = uiHex('#06070A');
-        g.rect(-bw / 2, -bh / 2, bw, bh);
-        g.fill();
-        g.fillColor = uiHex('#22262E', 255);
-        g.rect(-bw / 2, -bh * 0.14, bw, bh * 0.32);
-        g.fill();
-        g.fillColor = uiHex('#000000', 210);
-        g.rect(-bw / 2, -bh / 2, bw, bh * 0.12);
-        g.fill();
-        const lineW = 2;
-        g.fillColor = uiHex('#A17B36', 240);
-        g.rect(-bw / 2, bh / 2 - lineW, bw, lineW);
-        g.fill();
-        g.fillColor = uiHex('#E4C079', 120);
-        g.rect(-bw / 2, bh / 2 - lineW - 1, bw, 1);
-        g.fill();
-        for (let x = -bw / 2 + 70; x < bw / 2 - 30; x += 360) {
-            this.drawDiamondEmblemH(g, x, 11);
-        }
-    }
-
-    private drawDiamondEmblemH(g: Graphics, x: number, ds: number): void {
-        g.fillColor = uiHex('#0B0C10');
-        g.moveTo(x, ds);
-        g.lineTo(x + ds, 0);
-        g.lineTo(x, -ds);
-        g.lineTo(x - ds, 0);
-        g.close();
-        g.fill();
-        g.strokeColor = uiHex('#B08A44', 235);
-        g.lineWidth = 1.4;
-        g.moveTo(x, ds);
-        g.lineTo(x + ds, 0);
-        g.lineTo(x, -ds);
-        g.lineTo(x - ds, 0);
-        g.close();
-        g.stroke();
-        g.fillColor = uiHex('#8F6A2E', 200);
-        g.moveTo(x, ds * 0.55);
-        g.lineTo(x + ds * 0.4, 0);
-        g.lineTo(x, -ds * 0.55);
-        g.lineTo(x - ds * 0.4, 0);
-        g.close();
-        g.fill();
-        g.fillColor = uiHex('#9AA1AE', 200);
-        g.circle(x - ds * 2.2, 0, 1.6);
-        g.fill();
-        g.circle(x + ds * 2.2, 0, 1.6);
-        g.fill();
-    }
 
     // 通道内可用横向范围：怪物贴图半宽超出通道时收拢到通道中线区域
     private clampToLane(x: number, bodyW: number): number {
@@ -727,139 +551,6 @@ export class Battle {
     }
 
     // 难度每 100 级换一套背景：1-100 / 101-200 / …，超出后循环
-    private applyBgTheme(): void {
-        const lv = Math.max(1, this.difficulty);
-        const dungeon = this.dungeonDef();
-        const idx = dungeon
-            ? (dungeon.kind === 'pet' ? 2 : dungeon.kind === 'skill' ? 1 : 3)
-            : Math.floor((lv - 1) / 100) % BG_THEMES.length;
-        if (idx === this.bgTheme) return;
-        this.bgTheme = idx;
-        this.bgEmber = BG_THEMES[idx].ember;
-        this.drawFloorTheme(idx);
-    }
-
-    private drawFloorTheme(idx: number): void {
-        if (!this.floorG) return;
-        const g = this.floorG;
-        const W = this.W, H = this.H;
-        g.clear();
-        const palettes = [
-            { base: '#8a857c', line: '#5a554c', accent: '#a29a8c' }, // 石板路
-            { base: '#9fb8c8', line: '#6a8a9a', accent: '#c8e0f0' }, // 冰面
-            { base: '#6a8a7a', line: '#4a6a5a', accent: '#8aaa8a' }, // 河滩
-            { base: '#7a5a4a', line: '#5a3a2a', accent: '#9a7a6a' }, // 泥地
-            { base: '#3a3a3a', line: '#1a1a1a', accent: '#FFD36B' }, // 火山碎石
-        ];
-        const p = palettes[idx] || palettes[0];
-        g.fillColor = hex(p.base);
-        g.rect(-W / 2, -H / 2, W, H);
-        g.fill();
-        switch (idx) {
-            case 0: this.drawStoneTexture(g, W, H, p); break;
-            case 1: this.drawIceTexture(g, W, H, p); break;
-            case 2: this.drawRiverTexture(g, W, H, p); break;
-            case 3: this.drawMudTexture(g, W, H, p); break;
-            case 4: this.drawVolcanicTexture(g, W, H, p); break;
-        }
-    }
-
-    private drawStoneTexture(g: Graphics, W: number, H: number, p: { base: string; line: string; accent: string }): void {
-        const size = 80;
-        g.strokeColor = hex(p.line, 180);
-        g.lineWidth = 3;
-        for (let y = -H / 2; y < H / 2; y += size) {
-            const row = Math.floor((y + H / 2) / size);
-            const offset = (row % 2) * size / 2;
-            for (let x = -W / 2 - size; x < W / 2 + size; x += size) {
-                g.rect(x + offset, y, size, size);
-            }
-        }
-        g.stroke();
-    }
-
-    private drawIceTexture(g: Graphics, W: number, H: number, p: { base: string; line: string; accent: string }): void {
-        g.strokeColor = hex(p.accent, 120);
-        g.lineWidth = 2;
-        for (let i = 0; i < 40; i++) {
-            const x = -W / 2 + Math.random() * W;
-            const y = -H / 2 + Math.random() * H;
-            g.moveTo(x, y);
-            g.lineTo(x + (Math.random() - 0.5) * 120, y + (Math.random() - 0.5) * 120);
-        }
-        g.stroke();
-        g.fillColor = hex('#FFFFFF', 30);
-        for (let i = 0; i < 25; i++) {
-            const x = -W / 2 + Math.random() * W;
-            const y = -H / 2 + Math.random() * H;
-            g.circle(x, y, 20 + Math.random() * 40);
-            g.fill();
-        }
-    }
-
-    private drawRiverTexture(g: Graphics, W: number, H: number, p: { base: string; line: string; accent: string }): void {
-        for (let i = 0; i < 120; i++) {
-            const x = -W / 2 + Math.random() * W;
-            const y = -H / 2 + Math.random() * H;
-            g.fillColor = hex(p.accent, 100 + Math.floor(Math.random() * 80));
-            g.ellipse(x, y, 8 + Math.random() * 16, 6 + Math.random() * 12);
-            g.fill();
-        }
-        g.strokeColor = hex('#a8d8c8', 60);
-        g.lineWidth = 2;
-        for (let i = 0; i < 30; i++) {
-            const x = -W / 2 + Math.random() * W;
-            const y = -H / 2 + Math.random() * H;
-            g.moveTo(x - 30, y);
-            g.lineTo(x + 30, y);
-        }
-        g.stroke();
-    }
-
-    private drawMudTexture(g: Graphics, W: number, H: number, p: { base: string; line: string; accent: string }): void {
-        for (let i = 0; i < 80; i++) {
-            const x = -W / 2 + Math.random() * W;
-            const y = -H / 2 + Math.random() * H;
-            g.fillColor = hex(p.line, 60 + Math.floor(Math.random() * 60));
-            g.circle(x, y, 15 + Math.random() * 30);
-            g.fill();
-        }
-        g.fillColor = hex(p.accent, 80);
-        for (let i = 0; i < 20; i++) {
-            const x = -W / 2 + Math.random() * W;
-            const y = -H / 2 + Math.random() * H;
-            g.ellipse(x, y, 20 + Math.random() * 30, 10 + Math.random() * 15);
-            g.fill();
-        }
-    }
-
-    private drawVolcanicTexture(g: Graphics, W: number, H: number, p: { base: string; line: string; accent: string }): void {
-        for (let i = 0; i < 100; i++) {
-            const x = -W / 2 + Math.random() * W;
-            const y = -H / 2 + Math.random() * H;
-            g.fillColor = hex('#555555', 150);
-            g.circle(x, y, 6 + Math.random() * 14);
-            g.fill();
-        }
-        g.strokeColor = hex(p.accent, 200);
-        g.lineWidth = 3;
-        for (let i = 0; i < 25; i++) {
-            const x = -W / 2 + Math.random() * W;
-            const y = -H / 2 + Math.random() * H;
-            g.moveTo(x, y);
-            g.lineTo(x + (Math.random() - 0.5) * 100, y + (Math.random() - 0.5) * 100);
-        }
-        g.stroke();
-    }
-
-    private mixColor(a: Color, b: Color, t: number, alpha = 255): Color {
-        return new Color(
-            Math.round(a.r + (b.r - a.r) * t),
-            Math.round(a.g + (b.g - a.g) * t),
-            Math.round(a.b + (b.b - a.b) * t),
-            alpha,
-        );
-    }
 
     // ===== 初始化一局 =====
     private startRun(): void {
@@ -900,7 +591,7 @@ export class Battle {
         this.player.y = GROUND_Y + BATTLE_BOTTOM_LIFT + this.battleStageLift();
         this.playerHP = this.playerMaxHP();
         this.petCombat.start(save.petSlots);
-        this.updateCamera();
+        this.sceneSys.updateCamera();
         this.playerNode.setPosition(this.player.x, this.player.y, 0);
 
         this.difficulty = this.stageConfig.def.difficulty;
@@ -935,7 +626,7 @@ export class Battle {
         this.sigilHastePct = 0;
         this.nestFury = false;
         this.dungeonSys.clearDungeonMechanics();
-        this.applyBgTheme();
+        this.sceneSys.applyBgTheme();
         if (this.isBossDungeon()) this.dungeonSys.startBossDungeon();
         else this.dirSys.startStageWave(0);
         this.drawRangeRing();
@@ -1104,7 +795,7 @@ export class Battle {
         this.dungeonSys.updateDungeonMechanics(sdt);
         if (this.ended) return;
 
-        this.updateCamera();
+        this.sceneSys.updateCamera();
 
         this.dirSys.updateStageSpawning(mdt);
 
@@ -1295,18 +986,6 @@ export class Battle {
         return this.dungeonDef()?.kind === 'skill';
     }
 
-    private updateCamera(): void {
-        // 生存模式镜头固定，世界坐标直接对应屏幕坐标；shake 映射为震屏像素偏移
-        this.cam.x = this.W / 2;
-        this.cam.y = this.H / 2;
-        // 狂暴不再主动提供震屏；此处仅保留原有受击/首领等事件的震屏强度
-        const amp = this.shake * (this.bladeWaves.length > 0 ? 6 : 3);
-        const ox = amp > 0 ? (Math.random() * 2 - 1) * amp : 0;
-        const oy = amp > 0 ? (Math.random() * 2 - 1) * amp : 0;
-        this.world.setPosition(-this.cam.x + ox, -this.cam.y + oy, 0);
-        // 底部锁链栅栏必须静态：抵消震屏位移，避免锁链随技能/狂暴抖动闪烁
-        if (this.fenceNode) this.fenceNode.setPosition(-ox, -oy, 0);
-    }
 
     // ===== 波次 / 刷怪 =====
     private isMonsterVisible(m: Monster): boolean {
@@ -2194,100 +1873,6 @@ export class Battle {
 
     // ===== 底部链条牢笼栅栏 =====
     // 暗金黑铁风格：铁笼前脸 + 双横梁 + 竖栏 + 环环相扣的锁链 + 端柱，端柱直落底框形成衔接
-    private drawFence(): void {
-        const g = this.fenceNode.addComponent(Graphics);
-        const W = this.W;
-        const y0 = this.fenceY;
-        // 栏体再压窄一档：总高 16（原 22），上下横梁各收薄，锁链等比缩小、下垂幅度同步减小
-        const bot = y0 - 5;
-        const top = y0 + 11;
-        this.fenceTopY = top;
-        const x0 = 26, x1 = W - 26;
-
-        // 铁笼背板：压住后方怪物的下半身，让“隔着栅栏”更实
-        g.fillColor = uiHex(METAL.well, 245);
-        g.rect(x0 - 4, bot - 4, x1 - x0 + 8, top - bot + 10); g.fill();
-
-        // 竖栏（粗铁条 + 金边），与左右边框同一套暗金黑铁
-        for (let x = x0 + 18; x < x1 - 10; x += 36) {
-            g.fillColor = uiHex('#3E3322');
-            g.rect(x - 3, bot, 6, top - bot); g.fill();
-            g.strokeColor = uiHex(CHAIN.dark, 220);
-            g.lineWidth = 1;
-            g.moveTo(x - 2, bot + 3); g.lineTo(x - 2, top - 3);
-            g.stroke();
-        }
-
-        // 横梁：暗铁底 + 双金边 + 内高光，两端收口
-        const rail = (y: number, h: number) => {
-            g.fillColor = uiHex('#2B2418'); g.rect(x0, y, x1 - x0, h); g.fill();
-            g.strokeColor = uiHex(CHAIN.dark, 255); g.lineWidth = 2;
-            g.rect(x0, y, x1 - x0, h); g.stroke();
-            g.strokeColor = uiHex(CHAIN.hi, 150); g.lineWidth = 1;
-            g.moveTo(x0 + 3, y + h - 2.2); g.lineTo(x1 - 3, y + h - 2.2);
-            g.stroke();
-        };
-        rail(bot, 8);
-        rail(top, 7);
-
-        // 锁链：环环相扣。扁环与侧立环交替叠压，逐环左→右绘制，
-        // 后一环压住前一环的孔口，就形成“穿过上一环”的穿插关系；
-        // 每环四层：投影 → 环身亮面 → 孔内壁暗边 → 双段高光。
-        const n = Math.max(10, Math.floor((x1 - x0 - 56) / 4.3));
-        for (let i = 0; i <= n; i++) {
-            const t = i / n;
-            const cx = x0 + 28 + t * (x1 - x0 - 56);
-            const cy = top - 1 - 7 * Math.sin(Math.PI * t) + (i % 2 === 0 ? 0.3 : -0.3);
-            const flat = i % 2 === 0;
-            const rx = flat ? 3.7 : 2.1;
-            const ry = flat ? 2.1 : 3.4;
-            // 1) 投影：压在背板或前一环上，制造层叠深度
-            g.strokeColor = uiHex(CHAIN.hole, 180); g.lineWidth = 2;
-            g.ellipse(cx + 0.55, cy - 1.15, rx + 0.1, ry + 0.1); g.stroke();
-            // 2) 环身：与圣剑按钮锁链同源的金属金，靠孔口暗边与高光保留层次
-            g.strokeColor = uiHex(CHAIN.gold, 255); g.lineWidth = 1.5;
-            g.ellipse(cx, cy, rx, ry); g.stroke();
-            g.strokeColor = uiHex(CHAIN.dark, 200); g.lineWidth = 0.5;
-            g.ellipse(cx, cy - 0.6, Math.max(0.5, rx - 0.35), Math.max(0.4, ry - 0.35)); g.stroke();
-            // 3) 孔口：不填底色，让后一环的环身穿过来才看得见；只压一道内壁暗边做出孔深
-            g.strokeColor = uiHex(CHAIN.hole, 220); g.lineWidth = 0.55;
-            g.ellipse(cx, cy + 0.45, Math.max(0.5, rx - 0.9), Math.max(0.4, ry - 0.9)); g.stroke();
-            // 4) 高光：左上主光为主，右下只留一点金属反光
-            g.strokeColor = uiHex(CHAIN.hi, flat ? 245 : 175); g.lineWidth = 0.8;
-            g.moveTo(cx - rx * 0.74, cy + ry * 0.36);
-            g.lineTo(cx - rx * 0.05, cy + ry * 1.0);
-            g.stroke();
-            g.strokeColor = uiHex(CHAIN.hi, 70); g.lineWidth = 0.45;
-            g.moveTo(cx + rx * 0.48, cy - ry * 0.9);
-            g.lineTo(cx + rx * 0.84, cy - ry * 0.34);
-            g.stroke();
-        }
-
-        // 端柱：从底框竖直立起，金箍 + 菱形柱头 + 铆钉（与左右边框的菱形件呼应）
-        for (const px of [x0, x1]) {
-            g.fillColor = uiHex('#1A150F');
-            g.rect(px - 9, 22, 18, top + 22 - 22); g.fill();
-            g.strokeColor = uiHex(CHAIN.dark, 235); g.lineWidth = 1.5;
-            g.rect(px - 9, 22, 18, top + 22 - 22); g.stroke();
-            g.fillColor = uiHex(CHAIN.dark);
-            g.rect(px - 10, top + 5, 20, 4); g.fill();
-            g.fillColor = uiHex(CHAIN.gold, 245);
-            g.moveTo(px, top + 11); g.lineTo(px + 7, top + 20); g.lineTo(px, top + 29); g.lineTo(px - 7, top + 20); g.close();
-            g.fill();
-            g.strokeColor = uiHex(CHAIN.hi, 200); g.lineWidth = 0.9; g.stroke();
-            g.fillColor = uiHex(CHAIN.hi, 200);
-            for (let y = 40; y < top; y += 28) {
-                g.circle(px, y, 2); g.fill();
-            }
-        }
-
-        // 梁上铆钉：与面板角码统一为 r2 圆钉
-        g.fillColor = uiHex(CHAIN.hi, 200);
-        for (let x = x0 + 26; x < x1 - 14; x += 76) {
-            g.circle(x, bot + 5, 2); g.fill();
-            g.circle(x, top + 4, 2); g.fill();
-        }
-    }
 
     // ===== 敌人行为 =====
     // 怪物横向分离：只调整站位，不改移动速度、攻击间隔与伤害
