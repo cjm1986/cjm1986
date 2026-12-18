@@ -47,6 +47,7 @@ export interface BattleDirectorHost {
     stagePending: any;
     stageSpawnTimer: any;
     stageWaveIndex: any;
+    stageWaveTimer: any;
     surviveTime: any;
     W: any;
     bossBarCapY: (...args: any[]) => any;
@@ -117,6 +118,14 @@ export class BattleDirector {
         return Math.max(160, Math.round(interval));
     }
 
+    // 单波时间预算（秒）：关卡总时长按 60 波均分，时间制推进的节拍就是它
+    stageWaveSec(): number {
+        const def = this.host.stageConfig?.def;
+        if (!def) return 30;
+        const waves = Math.max(1, def.waves.length);
+        return def.durationSec / waves;
+    }
+
     // 高关卡啃咬间隔由 1200ms 缓慢缩短到 1000ms；副本保持 1200ms。
     biteIntervalMs(): number {
         if (!this.isMainStage()) return BITE_INTERVAL_MS;
@@ -134,9 +143,17 @@ export class BattleDirector {
         this.host.stageSpawnTimer = this.stageSpawnInterval();
         this.host.stageBossSpawned = false;
         this.host.stageEliteSpawned = false;
-        // 每波固定派一只小BOSS当小队长：与本波小怪一起进场，3 倍血 / 1.5 倍攻，打掉才推进
+        // 本波重新计时：时间制推进的基准，不继承上一波剩余
+        this.host.stageWaveTimer = 0;
+        // 每波固定派一只小BOSS当小队长：与本波小怪一起进场，3 倍血 / 1.5 倍攻
         if (GD.STAGE_MINI_BOSS_PER_WAVE && this.isMainStage()) {
             this.spawnMonster('normal', undefined, 'mini');
+        }
+        // 精英波（12/24/36/48）开场即派精英，不再等上一波清空；末波留给关底 BOSS
+        const waveNo = index + 1;
+        if (this.isMainStage() && waveNo < def.waves.length
+            && waveNo % GD.STAGE_ELITE_WAVE_STEP === 0) {
+            this.host.stageEliteSpawned = this.spawnMonster('normal', undefined, 'elite');
         }
         // 波次专属机关不跨波保留
         this.host.dungeonSys.clearWaveMechanics();
@@ -183,6 +200,17 @@ export class BattleDirector {
         if (!def) return;
         // BOSS 副本只有开场的一只超级 BOSS，不刷任何小怪或额外首领。
         if (this.host.isBossDungeon()) return;
+        // 波次时间制：本波计时到点就推进下一波，不等场上清空；没打死的怪继续留在场上
+        if (GD.STAGE_WAVE_TIME_DRIVEN) {
+            this.host.stageWaveTimer += dtMs;
+            if (this.isMainStage() && this.host.stageIntermission <= 0
+                && this.host.stageWaveIndex < def.waves.length - 1
+                && this.host.stageWaveTimer >= this.stageWaveSec() * 1000) {
+                // 按时间离开本波也算打完，宝箱照发（清场路径由 checkStageEnd 发放，集合内去重）
+                this.host.claimWaveChest(this.host.stageWaveIndex + 1);
+                this.startStageWave(this.host.stageWaveIndex + 1);
+            }
+        }
         if (this.host.stageIntermission > 0) {
             this.host.stageIntermission -= dtMs;
             if (this.host.stageIntermission > 0) return;
@@ -203,14 +231,9 @@ export class BattleDirector {
         }
         if (this.host.stageSpawnTimer > interval) this.host.stageSpawnTimer = interval;
 
-        // 每关 60 波：第 12/24/36/48 波清空后各追加一只精英；末波（第 60 波）只留关底 BOSS。
+        // 主线精英波已改为波次开场即出场（见 startStageWave），这里只留技能副本的清场追加逻辑。
         const waveNumber = this.host.stageWaveIndex + 1;
         const waveCleared = this.host.stagePending === 0 && this.host.monsters.length === 0;
-        if (this.isMainStage() && waveCleared
-            && !this.host.stageEliteSpawned && waveNumber < def.waves.length
-            && waveNumber % GD.STAGE_ELITE_WAVE_STEP === 0) {
-            this.host.stageEliteSpawned = this.spawnMonster('normal', undefined, 'elite');
-        }
         // 技能副本：第 2、4 波清场后各追加一名精英教官，击杀后再进入下一波。
         if (this.host.isSkillDungeon() && waveCleared
             && !this.host.stageEliteSpawned && waveNumber < def.waves.length && waveNumber % 2 === 0) {
@@ -281,7 +304,15 @@ export class BattleDirector {
                 this.host.stageIntermission = this.isMainStage() && waveNumber % GD.WAVE_CHEST_STEP === 0 ? 2000 : 1500;
             }
         }
-        if (this.host.stageElapsed >= def.durationSec) this.host.endStage(false, 'timeout');
+        // 超时上限：时间制下最后一波（关底 BOSS）额外给 4 波预算，
+        // 否则按 30s/波推进时刚进 BOSS 波就被总时长判负。
+        const bossWaveGrace = GD.STAGE_WAVE_TIME_DRIVEN ? this.stageWaveSec() * 4 : 0;
+        if (this.host.stageElapsed >= def.durationSec + bossWaveGrace) this.host.endStage(false, 'timeout');
+    }
+
+    // 距下一波还剩几秒（时间制）；取整到秒给 HUD 用
+    stageWaveCountdown(): number {
+        return Math.max(0, Math.ceil(this.stageWaveSec() - this.host.stageWaveTimer / 1000));
     }
 
     stageRemaining(): number {

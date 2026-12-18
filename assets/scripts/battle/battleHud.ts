@@ -46,6 +46,7 @@ export interface BattleHudHost {
     itemLvOf(key: string): number;
     stageTitle(): string;
     stageRemaining(): number;
+    stageWaveCountdown(): number;
     battleStageLift(): number;
     trainingLayout(): { lift: number; panelH: number; scale: number };
     dungeonDef(): GD.DungeonDef | null;
@@ -719,7 +720,11 @@ export class BattleHud {
             const bossDungeon = this.host.isBossDungeon();
             waveCap = bossDungeon
                 ? (this.host.dungeonExecution ? '处决中' : this.host.dungeonEnraged ? '狂暴逼近' : '唯一首领')
-                : this.host.stageIntermission > 0 ? '下一波' : `本波剩余 ${this.host.stageRemaining()}`;
+                : this.host.stageIntermission > 0
+                    ? '下一波'
+                    : GD.STAGE_WAVE_TIME_DRIVEN && !this.host.stageConfig?.dungeon
+                        ? `本波剩余 ${this.host.stageRemaining()} · ${this.host.stageWaveCountdown()}s`
+                        : `本波剩余 ${this.host.stageRemaining()}`;
             if (bossDungeon) {
                 killStr = this.host.dungeonExecution ? '!!' : this.host.dungeonEnraged ? '狂暴' : '1/1';
             }

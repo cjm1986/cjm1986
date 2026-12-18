@@ -264,6 +264,8 @@ export class Battle {
     private stageBossSpawned = false;
     private stageEliteSpawned = false;
     private stageElapsed = 0;
+    // 本波已进行时间（毫秒）：到时间就推下一波，不再等场清空
+    private stageWaveTimer = 0;
     // BOSS 副本：开场只有一只超级 BOSS；300 秒后放弃原位并追踪玩家。
     private dungeonBoss: Boss | null = null;
     private dungeonEnraged = false;
@@ -700,6 +702,7 @@ export class Battle {
 
     biteIntervalMs(): number { return this.dirSys.biteIntervalMs(); }
     stageRemaining(): number { return this.dirSys.stageRemaining(); }
+    stageWaveCountdown(): number { return this.dirSys.stageWaveCountdown(); }
     stageTitle(): string { return this.dirSys.stageTitle(); }
     spawnMonster(kind?: string, atY?: number, forceTier?: string, atX?: number): boolean {
         return this.dirSys.spawnMonster(kind, atY, forceTier, atX);

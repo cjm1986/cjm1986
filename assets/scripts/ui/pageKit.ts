@@ -1,6 +1,6 @@
 import { Label, Node } from 'cc';
 import { BlockInputEvents, EventTouch, Graphics, Mask, UITransform } from 'cc';
-import { coverSprite, drawBackdrop, mkBottomReturnButton, mkLabel, mkNode, mkRect, setOpacity, uiHex, UITheme } from '../UIKit';
+import { BACK_BUTTON_PALETTE, coverSprite, drawBackdrop, mkBottomReturnButton, mkButton, mkLabel, mkNode, mkRect, setOpacity, uiHex, UITheme } from '../UIKit';
 
 /**
  * 页面框架：二级页开屏/返回、返回按钮、滚动列表、进度条、左对齐标签、点击穿透过滤。
@@ -107,12 +107,24 @@ export class PageKit {
             ? (o.height ?? 42)
             : (typeof opt === 'number' ? opt : (_legacyHeight ?? 42));
         const text = positioned ? (o.text || '返回主界面') : '返回主界面';
-        const screen = this.host.overlay && this.host.overlay.isValid ? this.host.overlay : parent;
-        // 已存在底条时先移除，避免叠屏切换后残留两条
-        const stale = (screen as Node).getChildByName('BottomReturn');
+        // 未给坐标的旧调用：保留屏幕最底部统一黑条。
+        if (!positioned) {
+            const screen = this.host.overlay && this.host.overlay.isValid ? this.host.overlay : parent;
+            // 已存在底条时先移除，避免叠屏切换后残留两条
+            const stale = (screen as Node).getChildByName('BottomReturn');
+            if (stale && stale.isValid) stale.destroy();
+            return mkBottomReturnButton(screen, onBack, text, width, height, 18, false);
+        }
+        // 给了坐标：按钮直接挂到指定父节点上，位置由调用方决定（面板内底部 / 左上角等），
+        // 不再额外铺全屏底条、不再把按钮强制钉到屏幕最底部。
+        const stale = parent.getChildByName('BottomReturn');
         if (stale && stale.isValid) stale.destroy();
-        return mkBottomReturnButton(screen, onBack, text, width, height,
-            positioned ? (o.fontSize ?? 18) : 18, positioned && o.flat === true);
+        const button = mkButton(parent, text, _x ?? 0, _y ?? 0, onBack, {
+            variant: 'secondary', width, height, fontSize: o.fontSize ?? 18,
+            palette: BACK_BUTTON_PALETTE, strokeWidth: 1.8,
+        });
+        button.name = 'ReturnButton';
+        return button;
     }
 
     // 裁剪视口内可上下拖动的列表

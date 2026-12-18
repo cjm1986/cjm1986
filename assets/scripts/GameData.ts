@@ -431,6 +431,8 @@ export const STAGE_ELITE_WAVE_STEP = 12;
 export const WAVE_CHEST_STEP = 8;
 /** 每波固定追加一只小BOSS（mini 档：3 倍血 / 1.5 倍攻）；关底 BOSS 波也照加 */
 export const STAGE_MINI_BOSS_PER_WAVE = true;
+/** 波次按时间推进：true = 每波到点自动进下一波（清完仍可提前进），false = 清空才进 */
+export const STAGE_WAVE_TIME_DRIVEN = true;
 /** 主线全局难度上调系数：只作用于关卡压制曲线（1 = 原值，1.12 = 血量整体 +12%） */
 export const STAGE_DIFFICULTY_BOOST = 1.12;
 /** 每 10 关一个关底 BOSS，按进度线性取；100 关正好用完 10 个 */
