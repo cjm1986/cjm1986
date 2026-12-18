@@ -2808,6 +2808,7 @@ export class GameRoot extends Component {
     }
     /** 六项属性对应的纹章图标（抽卡结果等处要用） */
     statIcon(key: AccountStatKey): SigilKind { return STAT_ICONS[key]; }
+    private showGacha(): void { this.shopSys.showGacha(); }
     private stopShopCountdown(): void { this.shopSys.stopShopCountdown(); }
     private stopGachaCountdown(): void { this.shopSys.stopGachaCountdown(); }
     private stopMenuIdleTick(): void { this.shopSys.stopMenuIdleTick(); }
