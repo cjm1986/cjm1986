@@ -427,6 +427,10 @@ export interface StageDef {
 export const STAGE_WAVES_PER_STAGE = 60;
 /** 精英波锚点：60 波内每 12 波来一只精英（12/24/36/48），末波留给 BOSS */
 export const STAGE_ELITE_WAVE_STEP = 12;
+/** 波次节拍：每波固定 10 秒，一关 60 波 = 600 秒 */
+export const STAGE_WAVE_SEC = 10;
+/** 关底 BOSS 波额外时间：总超时上限 = 600 秒 + 这 3 分钟，保证首领战打得完 */
+export const STAGE_BOSS_TIME_BONUS_SEC = 180;
 /** 局内通关宝箱节奏：60 波内每 8 波一个（8/16/24/32/40/48/56），一关 7 个 */
 export const WAVE_CHEST_STEP = 8;
 /** 每波固定追加一只小BOSS（mini 档：3 倍血 / 1.5 倍攻）；关底 BOSS 波也照加 */
@@ -491,19 +495,17 @@ function stageRound50(n: number): number {
     return Math.max(0, Math.round(n / 50) * 50);
 }
 
-// 普通怪每波 3–8 只，随关卡与波次缓慢增长（60 波口径）。
+// 每波固定 10 只小怪（不再随关卡/波次浮动），每波 10 秒，一关 60 波 = 600 秒。
+export const STAGE_WAVE_MOB_COUNT = 10;
 export function stageWaveMobCount(stageId: number, waveIndex: number): number {
-    const s = Math.max(1, Math.min(100, Math.floor(stageId)));
-    const w = Math.max(0, Math.min(STAGE_WAVES_PER_STAGE - 1, Math.floor(waveIndex)));
-    return Math.max(3, Math.min(8, Math.round(
-        3 + 2.5 * (s - 1) / 99 + 2.5 * w / (STAGE_WAVES_PER_STAGE - 1),
-    )));
+    return STAGE_WAVE_MOB_COUNT;
 }
 
 export const STAGE_DEFS: StageDef[] = Array.from({ length: 100 }, (_, i) => {
     const id = i + 1;
     const repeatGold = stageRound50(stageLerp(id, k => k.gold));
-    const durationSec = Math.round(stageLerp(id, k => k.perWaveSec) * STAGE_WAVES_PER_STAGE);
+    // 时长由节拍决定：60 波 × 10 秒。它同时是超时上限与挂机收益的分母，两者口径保持一致。
+    const durationSec = STAGE_WAVE_SEC * STAGE_WAVES_PER_STAGE;
     const bossIndex = Math.min(STAGE_BOSSES.length - 1, Math.floor((id - 1) / 10));
     return {
         id,

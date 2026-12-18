@@ -4,7 +4,7 @@ import { BlockInputEvents, UITransform } from 'cc';
 import { claimAllStageRewards, claimStageReward, getStageRewardProgress, getStageRewardSummary, STAGE_REWARDS } from '../../Achievements';
 import { isLocalGrowthAdMock, REWARDED_AD_UNIT_GROWTH, showLocalGrowthAdMock, showRewardedAd } from '../../Ads';
 import { audioMgr } from '../../AudioMgr';
-import { animateScreenIn, mkBar, mkButton, mkCard, mkLabel, mkNode, mkPageHeader, UI, UI_THEMES } from '../../UIKit';
+import { animateScreenIn, BACK_BUTTON_PALETTE, mkBar, mkButton, mkCard, mkLabel, mkNode, mkPageHeader, UI, UI_THEMES } from '../../UIKit';
 
 /**
  * 通关奖励：100 关纵向列表，每关财宝/攻击/生命，看广告双倍。
@@ -71,8 +71,10 @@ export class AchievementScreen {
             });
 
         this.buildAchvPage(panel, initialOffset);
-        this.host.mkReturnButton(panel, () => this.host.goBack(), 0, -panelH / 2 + 32,
-            { width: 220, height: 42, fontSize: 18, flat: true });
+        // 返回按钮收进成长面板内底部，不再铺屏幕底条压在主界面导航上。
+        mkButton(panel, '返回主界面', 0, -panelH / 2 + 32, () => this.host.goBack(),
+            { width: 220, height: 42, fontSize: 18, variant: 'secondary',
+                palette: BACK_BUTTON_PALETTE, strokeWidth: 1.8 });
         animateScreenIn(ov);
     }
     buildAchvPage(ov: Node, initialOffset = -1): void {

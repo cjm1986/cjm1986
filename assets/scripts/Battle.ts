@@ -33,7 +33,7 @@ import { PetCombatManager, PetTarget, PetDamageResult } from './PetCombat';
 import {
     UI, BACK_BUTTON_PALETTE, hex, mkLabel, mkNode, mkRect, mkSprite, setOpacity, tap, coverSprite,
     mkCard, mkButton, mkSigil, mkSkillIcon, mkStatIcon, SKILL_ICON_SIZE, mkDivider, mkResourceBadge, SigilKind,
-    mkBottomReturnButton, BOTTOM_RETURN_BAR_HEIGHT, mkScrim,
+    mkScrim,
     CHAIN, METAL, STATE, TYPE,
     uiHex,
 } from './UIKit';
@@ -2696,8 +2696,8 @@ export class Battle {
         ov.addComponent(BlockInputEvents);
         mkScrim(ov, this.W, this.H, { edgeAlpha: 150 });
         const compact = this.H < 760;
-        const panelH = 250;
-        const panelY = compact ? 8 : 18;
+        const panelH = compact ? 322 : 344;
+        const panelY = compact ? 6 : 14;
         const panel = mkCard(ov, 0, panelY, 520, panelH, {
             fill: UI.card, topFill: '#291B13', bottomFill: '#0B0907',
             stroke: '#6B5738', glow: UI.goldDeep, glowAlpha: 36, radius: 16,
@@ -2706,19 +2706,22 @@ export class Battle {
         panel.addComponent(BlockInputEvents);
         const panelInput = mkNode(ov, 'PausePanelInput', 0, panelY, 520, panelH);
         panelInput.addComponent(BlockInputEvents);
-        const titleY = panelY + panelH / 2 - 40;
+        const titleY = panelY + panelH / 2 - 44;
         mkSigil(ov, 'shield', 0, titleY + 40, 22, UI.goldDeep, 190);
         mkLabel(ov, '已暂停', 42, UI.gold, 0, titleY, 420, 62, { bold: true });
         mkLabel(ov, '战斗已停下，整理好再继续', 20, UI.muted, 0, titleY - 50, 440, 30);
         mkDivider(ov, 0, titleY - 80, 160);
-        const btnW = 360, btnH = compact ? 68 : 76;
-        const resumeY = titleY - 128;
+        const btnW = 360;
+        const resumeY = titleY - 116;
         mkButton(ov, '继续战斗', 0, resumeY, () => this.resumeGame(),
-            { variant: 'primary', width: btnW, height: btnH, fontSize: 28 }).name = 'Rect';
-        mkBottomReturnButton(ov, () => this.endStage(false, 'quit', true),
-            '返回主界面', btnW, compact ? 56 : 62, 23);
+            { variant: 'primary', width: btnW, height: compact ? 60 : 66, fontSize: 28 }).name = 'Rect';
+        // 退出按钮收进面板内底部，不再单独铺屏幕底部黑条压在战斗 HUD 上。
+        const quitY = panelY - panelH / 2 + (compact ? 27 : 29) + 20;
+        mkButton(ov, '返回主界面', 0, quitY, () => this.endStage(false, 'quit', true),
+            { width: btnW, height: compact ? 54 : 58, fontSize: 20, variant: 'secondary',
+                palette: BACK_BUTTON_PALETTE, strokeWidth: 1.8 }).name = 'Rect';
         mkLabel(ov, '返回将按当前进度完成结算；活动次数不返还',
-            16, UI.dim, 0, -this.H / 2 + BOTTOM_RETURN_BAR_HEIGHT + 18, 480, 26);
+            16, UI.dim, 0, panelY - panelH / 2 - 30, 480, 26);
         this.pauseOverlay = ov;
     }
 

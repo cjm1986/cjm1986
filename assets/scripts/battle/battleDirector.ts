@@ -100,6 +100,8 @@ export class BattleDirector {
         else if (s <= 60) cap = 13 + (s - 30) * 4 / 30;
         else if (s <= 90) cap = 17 + (s - 60) * 4 / 30;
         else cap = 21 + (s - 90) * 3 / 10;
+        // 每波 10 只小怪 + 1 只小BOSS，上限必须装得下整波，否则出怪被卡住、波次空转
+        cap = Math.max(cap + (GD.STAGE_MINI_BOSS_PER_WAVE ? 3 : 1), GD.STAGE_WAVE_MOB_COUNT + 3);
         return Math.max(1, Math.min(MOB_HARD_CAP, Math.round(cap)));
     }
 
@@ -118,12 +120,9 @@ export class BattleDirector {
         return Math.max(160, Math.round(interval));
     }
 
-    // 单波时间预算（秒）：关卡总时长按 60 波均分，时间制推进的节拍就是它
+    // 单波时间预算（秒）：固定 10 秒节拍，与关卡难度无关
     stageWaveSec(): number {
-        const def = this.host.stageConfig?.def;
-        if (!def) return 30;
-        const waves = Math.max(1, def.waves.length);
-        return def.durationSec / waves;
+        return GD.STAGE_WAVE_SEC;
     }
 
     // 高关卡啃咬间隔由 1200ms 缓慢缩短到 1000ms；副本保持 1200ms。
@@ -304,9 +303,9 @@ export class BattleDirector {
                 this.host.stageIntermission = this.isMainStage() && waveNumber % GD.WAVE_CHEST_STEP === 0 ? 2000 : 1500;
             }
         }
-        // 超时上限：时间制下最后一波（关底 BOSS）额外给 4 波预算，
-        // 否则按 30s/波推进时刚进 BOSS 波就被总时长判负。
-        const bossWaveGrace = GD.STAGE_WAVE_TIME_DRIVEN ? this.stageWaveSec() * 4 : 0;
+        // 超时上限：60 波 × 10 秒是波次节奏，关底 BOSS 再单独给 3 分钟，
+        // 否则按节拍推进到最后一波时只剩几秒，首领战必然判负。
+        const bossWaveGrace = GD.STAGE_WAVE_TIME_DRIVEN ? GD.STAGE_BOSS_TIME_BONUS_SEC : 0;
         if (this.host.stageElapsed >= def.durationSec + bossWaveGrace) this.host.endStage(false, 'timeout');
     }
 

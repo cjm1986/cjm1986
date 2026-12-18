@@ -81,10 +81,10 @@ import { audioMgr } from './AudioMgr';
 import { canShare, shareAppMessage, enableShareTimeline, resultShareText } from './WxShare';
 import { fetchLeaderboard, submitRun, LBData, deleteMyLeaderboard, setCloudEnabled, syncLeaderboardIdentity, setLeaderboardNoticeHandler, currentStageScore, currentStageProgress, currentPowerScore, getLeaderboardPlayerId } from './LeaderboardService';
 import {
-    UI, UI_THEMES, UITheme, animateScreenIn, coverSprite, drawBackdrop, innerPortrait, mkBar, mkButton, mkCard, mkChip,
+    UI, UI_THEMES, UITheme, BACK_BUTTON_PALETTE, animateScreenIn, coverSprite, drawBackdrop, innerPortrait, mkBar, mkButton, mkCard, mkChip,
     mkDivider, mkEmptyState, mkLabel, mkNode, mkPageHeader, mkRect, mkResourceBadge, mkSigil,
     mkSprite, mkSkillIcon, mkStatIcon, SKILL_ICON_SIZE, SkillIconSize, mkTab, panelPath, setOpacity, tap, wxTopInset, SigilKind,
-    ICON_SIGIL, ICON_SIZE, mkIcon, IconKey, mkBottomReturnButton, BOTTOM_RETURN_BAR_HEIGHT,
+    ICON_SIGIL, ICON_SIZE, mkIcon, IconKey,
     mkScrim, TYPE, CUT, METAL, CHAIN, STATE,
     uiHex,
 } from './UIKit';
@@ -684,7 +684,7 @@ export class GameRoot extends Component {
         mkLabel(ov, '-当前没有邮件-', 29, '#746B5B', 0, panelY + 24, panelW - 70, 46,
             { bold: true, wrap: false });
 
-        const btnW = 214, btnH = 82, btnY = panelY - panelH / 2 + 104;
+        const btnW = 214, btnH = 82, btnY = panelY - panelH / 2 + 128;
         const noMail = (): void => this.toast('暂无邮件');
         mkButton(ov, '全部已读', -120, btnY, noMail, {
             width: btnW, height: btnH, fontSize: 29, variant: 'secondary',
@@ -694,8 +694,10 @@ export class GameRoot extends Component {
             width: btnW, height: btnH, fontSize: 29, variant: 'secondary',
             palette: { fill: '#3F7C6B', stroke: '#151C18', text: '#FFF4DF' }, strokeWidth: 3,
         });
-        this.mkReturnButton(panel, () => this.goBack(), 0, -panelH / 2 + 28,
-            { width: 184, height: 40, fontSize: 18, flat: true });
+        // 返回按钮收进邮件面板内底部，不再铺屏幕底条压在主界面导航上。
+        mkButton(panel, '返回主界面', 0, -panelH / 2 + 28, () => this.goBack(),
+            { width: 184, height: 40, fontSize: 18, variant: 'secondary',
+                palette: BACK_BUTTON_PALETTE, strokeWidth: 1.8 });
         animateScreenIn(ov);
     }
 
@@ -739,8 +741,10 @@ export class GameRoot extends Component {
             stamina: () => this.showSortie(this.highestUnlockedStage()),
             treasure: () => this.showShop(),
         }[kind], { width: 330, height: 66, fontSize: 23, variant: 'primary' });
-        this.mkReturnButton(panel, () => this.goBack(), 0, -panelH / 2 + 32,
-            { width: 220, height: 42, fontSize: 18, flat: true });
+        // 返回按钮收进资源面板内底部，不再铺屏幕底条压在主界面导航上。
+        mkButton(panel, '返回主界面', 0, -panelH / 2 + 26, () => this.goBack(),
+            { width: 220, height: 42, fontSize: 18, variant: 'secondary',
+                palette: BACK_BUTTON_PALETTE, strokeWidth: 1.8 });
         animateScreenIn(ov);
     }
 
