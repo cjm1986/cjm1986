@@ -90,3 +90,9 @@ export interface CollectionEntry {
     kind: 'pet' | 'stat' | 'skill' | 'battle';
     rarity?: PetRarity;
 }
+
+/** 列表卡片共用固定纯色，不用顶部渐变 */
+export const SOLID_CARD_FILLS = [
+    '#17130F', '#15170F', '#0F1713', '#0D1618', '#10141B',
+    '#14121B', '#18111A', '#1B1114', '#17130F', '#1B120F',
+];

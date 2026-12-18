@@ -56,6 +56,14 @@ import { DungeonScreen } from './ui/screens/dungeonScreen';
 import type { DungeonScreenHost } from './ui/screens/dungeonScreen';
 import { SettingsScreen } from './ui/screens/settingsScreen';
 import type { SettingsScreenHost } from './ui/screens/settingsScreen';
+import { PageKit } from './ui/pageKit';
+import type { PageKitHost } from './ui/pageKit';
+import { AchievementScreen } from './ui/screens/achievementScreen';
+import type { AchievementScreenHost } from './ui/screens/achievementScreen';
+import { LeaderboardScreen } from './ui/screens/leaderboardScreen';
+import type { LeaderboardScreenHost } from './ui/screens/leaderboardScreen';
+import { MatrixScreen } from './ui/screens/matrixScreen';
+import type { MatrixScreenHost } from './ui/screens/matrixScreen';
 import {
     PET_DEFS, PET_MAX_LV, PET_SLOT_COUNT, PET_TYPE_NAMES,
     petCombatDef, petCombatStats, petCombatSkillText, petPassiveText, petSkillProfile,
@@ -106,13 +114,6 @@ const SKILL_ART_KEYS = [
 
 // 通关奖励配置与领取规则统一由 Achievements.ts 提供。
 
-// 列表卡片共用固定纯色，不用顶部渐变
-const SOLID_CARD_FILLS = [
-    '#17130F', '#15170F', '#0F1713', '#0D1618', '#10141B',
-    '#14121B', '#18111A', '#1B1114', '#17130F', '#1B120F',
-];
-
-@ccclass('GameRoot')
 export class GameRoot extends Component {
     private W = 720;
     private H = 1280;
@@ -163,6 +164,10 @@ export class GameRoot extends Component {
         this.collectionSys = new CollectionScreen(this as unknown as CollectionScreenHost);
         this.dungeonSys = new DungeonScreen(this as unknown as DungeonScreenHost);
         this.settingsSys = new SettingsScreen(this as unknown as SettingsScreenHost);
+        this.pageSys = new PageKit(this as unknown as PageKitHost);
+        this.achvSys = new AchievementScreen(this as unknown as AchievementScreenHost);
+        this.lbSys = new LeaderboardScreen(this as unknown as LeaderboardScreenHost);
+        this.matrixSys = new MatrixScreen(this as unknown as MatrixScreenHost);
         view.setDesignResolutionSize(720, 1280, ResolutionPolicy.SHOW_ALL);
         const vs = view.getVisibleSize();
         this.W = vs.width;
@@ -957,145 +962,39 @@ export class GameRoot extends Component {
 
 
     // ===== 成长 / 排行 / 牢笼（对齐原版 index.html 布局、配色与文案）=====
+    // ===== 页面框架委托 =====
+    // 开屏/返回/滚动/进度条等页框架已拆到 ui/pageKit.ts；各页面通过 host 回调这里。
+    private pageSys!: PageKit;
+    private achvSys!: AchievementScreen;
+    private lbSys!: LeaderboardScreen;
+    private matrixSys!: MatrixScreen;
+
     private leftLabel(parent: Node, text: string, size: number, color: string, leftX: number,
         y: number, w: number, h: number, bold = false): Label {
-        return mkLabel(parent, text, size, color, leftX + w / 2, y, w, h, { align: 'left', bold });
+        return this.pageSys.leftLabel(parent, text, size, color, leftX, y, w, h, bold);
     }
-
-
-    // 每个主界面使用独立氛围图；二级页面复用所属主界面。缺图时返回 false，由原暗色背板兜底。
     private applyScreenBackground(ov: Node, name: string, W: number, H: number): boolean {
-        const backgrounds: Record<string, string> = {
-            Mail: 'mail_courier',
-            ResourceDetails: 'main_blood',
-            AccountLevel: 'growth_moonlight',
-            DailySign: 'rewards_chamber',
-            IdleRewards: 'rewards_chamber',
-            Dungeon: 'dungeon_abyss',
-            DungeonDetail: 'dungeon_abyss',
-            Sortie: 'sortie_warcamp',
-            Settings: 'settings_study',
-            PrivacySettings: 'settings_study',
-            Shop: 'gacha_vault',
-            Gacha: 'gacha_vault',
-            Achievements: 'growth_moonlight',
-            Leaderboard: 'ranking_hall',
-            MatrixGrowth: 'weapon_shrine',
-            SaveHistory: 'settings_study',
-        };
-        const art = name === 'Pets' ? 'pets_sanctuary'
-            : name === 'Skills' ? 'skills_sanctum' : backgrounds[name];
-        const frame = art ? this.sf(`bg/${art}`) : null;
-        if (!frame) return false;
-        const bg = coverSprite(ov, frame, W, H);
-        setOpacity(bg.node, 234);
-        mkRect(ov, '#080708', 0, 0, W, H, 98);
-        return true;
+        return this.pageSys.applyScreenBackground(ov, name, W, H);
     }
-
     private openScreen(name: string, onBack?: (() => void) | null,
         opt?: { accent?: string; hatch?: boolean; solid?: string; theme?: UITheme; transparent?: boolean }): Node {
-        this.destroyWxProfileButton();
-        this.stopShopCountdown();
-        this.stopGachaCountdown();
-        this.stopMenuIdleTick();
-        if (this.overlay && this.overlay.isValid) this.overlay.destroy();
-        const W = this.W, H = this.H;
-        const ov = mkNode(this.root!, name, 0, 0, W, H);
-        ov.addComponent(BlockInputEvents);
-        this.overlay = ov;
-        this.overlayBack = onBack || null;
-        // 覆盖层保持原有整屏背景；仅显式传入 transparent 的界面（如排行榜）使用纯透明背景。
-        if (opt?.transparent) {
-            // 纯透明背景：不绘制任何底板。
-        } else if (!this.applyScreenBackground(ov, name, W, H)) {
-            if (opt?.solid) mkRect(ov, opt.solid, 0, 0, W, H, 255);
-            else drawBackdrop(ov, W, H, { accent: opt?.accent, hatch: opt?.hatch === true, theme: opt?.theme });
-        }
-        return ov;
+        return this.pageSys.openScreen(name, onBack, opt);
     }
-
-    // 覆盖层统一返回：只由明确的返回按钮调用；没有主界面（如结算→牢笼）时重建主界面
-    private goBack(): void {
-        const cb = this.overlayBack;
-        this.overlayBack = null;
-        if (this.overlay && this.overlay.isValid) this.overlay.destroy();
-        this.overlay = null;
-        if (cb) cb();
-        else if (!this.menuRoot || !this.menuRoot.isValid) this.showMenu();
-    }
-
-    // 所有局外返回入口统一放在底部黑色区域；保留各页面原有返回去向。
+    private goBack(): void { this.pageSys.goBack(); }
     private mkReturnButton(parent: Node, onBack: () => void, _x: number, _y?: number,
         opt: { width?: number; height?: number; fontSize?: number; text?: string; flat?: boolean } | number = {},
         _legacyHeight?: number): Node {
-        const positioned = _y !== undefined && typeof opt !== 'number';
-        const o = positioned ? opt as { width?: number; height?: number; fontSize?: number; text?: string; flat?: boolean } : {};
-        const width = positioned ? (o.width ?? 220) : (_y ?? 220);
-        const height = positioned
-            ? (o.height ?? 42)
-            : (typeof opt === 'number' ? opt : (_legacyHeight ?? 42));
-        const text = positioned ? (o.text || '返回主界面') : '返回主界面';
-        return mkBottomReturnButton(parent, onBack, text, width, height,
-            positioned ? (o.fontSize ?? 18) : 18, positioned && o.flat === true);
+        return this.pageSys.mkReturnButton(parent, onBack, _x, _y, opt, _legacyHeight);
     }
-
-    // 裁剪视口内可上下拖动的列表
     private scrollList(parent: Node, x: number, y: number, w: number, h: number, contentH: number,
         initialOffset = 0): { view: Node; content: Node; getOffset: () => number } {
-        const view = mkNode(parent, 'Scroll', x, y, w, h);
-        // 列表内的触摸由滚动与条目处理，不冒泡到页面背景。
-        view.addComponent(BlockInputEvents);
-        const mask = view.addComponent(Mask);
-        mask.type = Mask.Type.GRAPHICS_RECT;
-        const content = mkNode(view, 'Content', 0, (h - contentH) / 2, w, contentH);
-        const maxScroll = Math.max(0, contentH - h);
-        let startY = 0, startOffset = 0;
-        let offset = Math.max(0, Math.min(maxScroll, Math.floor(initialOffset) || 0));
-        content.setPosition(0, (h - contentH) / 2 + offset, 0);
-        view.on(Node.EventType.TOUCH_START, (e: EventTouch) => {
-            startY = e.getUILocation().y;
-            startOffset = offset;
-        }, this);
-        view.on(Node.EventType.TOUCH_MOVE, (e: EventTouch) => {
-            offset = Math.max(0, Math.min(maxScroll, startOffset + e.getUILocation().y - startY));
-            content.setPosition(0, (h - contentH) / 2 + offset, 0);
-        }, this);
-        return { view, content, getOffset: () => offset };
+        return this.pageSys.scrollList(parent, x, y, w, h, contentH, initialOffset);
     }
-
-    // 进度条填充：随等级就地重绘，宽度至少 1px 便于复用节点
     private paintProgress(fill: Node, barW: number, y: number, ratio: number, color: string): void {
-        const w = Math.max(1, Math.min(1, Math.max(0, ratio)) * barW);
-        fill.setPosition(-barW / 2 + w / 2, y, 0);
-        fill.getComponent(UITransform)!.setContentSize(w, 8);
-        const g = fill.getComponent(Graphics)!;
-        g.clear();
-        g.fillColor = uiHex(color);
-        g.rect(-w / 2, -4, w, 8);
-        g.fill();
+        this.pageSys.paintProgress(fill, barW, y, ratio, color);
     }
+    private tapInView(view: Node, btn: Node, cb: () => void): void { this.pageSys.tapInView(view, btn, cb); }
 
-    // 视口外的按钮不响应点击（Mask 只裁剪显示，不裁剪触摸）
-    private tapInView(view: Node, btn: Node, cb: () => void): void {
-        const ut = view.getComponent(UITransform)!;
-        let sx = 0, sy = 0, moved = false;
-        // 不拦截 TOUCH_START，卡片上拖动也能正常滚动列表
-        btn.on(Node.EventType.TOUCH_START, (e: EventTouch) => {
-            const p = e.getUILocation();
-            sx = p.x; sy = p.y; moved = false;
-        }, this);
-        btn.on(Node.EventType.TOUCH_MOVE, (e: EventTouch) => {
-            const p = e.getUILocation();
-            if (Math.abs(p.x - sx) > 12 || Math.abs(p.y - sy) > 12) moved = true;
-        }, this);
-        btn.on(Node.EventType.TOUCH_END, (e: EventTouch) => {
-            e.propagationStopped = true;
-            if (moved) return;
-            if (!ut.getBoundingBoxToWorld().contains(e.getUILocation())) return;
-            cb();
-        }, this);
-    }
 
     // ===== 财宝商店：固定三列商品柜，每日限购 =====
     // ===== 商店/召唤委托 =====
@@ -1113,626 +1012,17 @@ export class GameRoot extends Component {
 
     // ===== 通关奖励：居中面板，通过底部返回按钮离开 =====
     private showAchievements(initialOffset = -1): void {
-        const W = this.W, H = this.H;
-        const theme = UI_THEMES.achievements;
-        const ov = this.openScreen('Achievements', () => this.showMenu(), { theme });
-        const overall = getStageRewardSummary();
-
-        const panelW = 680;
-        const panelH = Math.max(600, H - 150);
-        const panelTop = panelH / 2;
-        // 成长面板整体收小，给背景与底部返回按钮留出更多空间。
-        const panelScale = Math.max(0.52, Math.min(0.88, (W - 82) / panelW, (H - 220) / panelH));
-        const panel = mkNode(ov, 'AchvPanel', 0, 16, panelW, panelH);
-        panel.setScale(panelScale, panelScale, 1);
-        panel.addComponent(BlockInputEvents);
-        mkCard(panel, 0, 0, panelW, panelH, {
-            fill: '#100D0D', fillAlpha: 224, topFill: '#30231D', bottomFill: '#080708',
-            stroke: '#A18463', strokeWidth: 1.8, radius: 16,
-            glow: '#D8B18A', glowAlpha: 30,
-        });
-
-        const top = panelH / 2;
-        mkPageHeader(panel, '成长', top, null, '',
-            { ornaments: false, divider: false, theme });
-        mkLabel(panel, `已通关 ${overall.cleared} / 100 关 · 已领取 ${overall.claimed} 份奖励`,
-            18, UI.muted, 0, top - 112, panelW - 60, 26, { bold: true });
-        mkBar(panel, 0, top - 142, panelW - 104, 9, overall.cleared / overall.total, {
-            from: '#6E0000', to: '#D8AE58', glow: overall.cleared >= overall.total,
-        });
-        mkButton(panel, overall.claimable > 0 ? `一键领取（${overall.claimable}）` : '暂无可领取奖励',
-            0, top - 185, () => {
-                if (this.growthAdStage !== null) return;
-                const result = claimAllStageRewards();
-                if (result.claimed <= 0) return;
-                audioMgr.play('reward', 0.75, 120);
-                this.showAchievements(initialOffset);
-                this.toast(`已领取 ${result.claimed} 关 · 财宝 +${result.reward.treasure} · 攻击 +${result.reward.attack} · 生命 +${result.reward.hp}`);
-            }, {
-                variant: overall.claimable > 0 ? 'primary' : 'disabled',
-                width: panelW - 64, height: 54, fontSize: 21, enabled: overall.claimable > 0,
-            });
-
-        this.buildAchvPage(panel, initialOffset);
-        this.mkReturnButton(panel, () => this.goBack(), 0, -panelH / 2 + 32,
-            { width: 220, height: 42, fontSize: 18, flat: true });
-        animateScreenIn(ov);
+        this.achvSys.showAchievements(initialOffset);
     }
 
-    private showLeaderboard(): void {
-        const agreed = save.privacyConsent === 'agreed';
-        const W = this.W, H = this.H, top = H / 2 - wxTopInset();
-        // 每次从主界面进入时刷新全网数据；页签内部切换保留缓存
-        const fromMenu = !(this.overlay && this.overlay.isValid && this.overlay.name === 'Leaderboard');
-        // 赤血蛮荒榜单：提亮背景底色与暖铜面板，避免整页发黑。
-        const lbTheme: UITheme = {
-            ...UI_THEMES.leaderboard,
-            accent: '#FFD0A0', deep: '#A95A43', surface: '#3B1A15',
-        };
-        const screen = this.openScreen('Leaderboard', () => this.showMenu(), {
-            theme: lbTheme, accent: '#E58961',
-        });
-        if (fromMenu) {
-            this.lbCache = {};
-            if (agreed) syncLeaderboardIdentity();
-        }
-        const panelW = W - 88;
-        const panelTop = top - 34, panelBottom = -H / 2 + BOTTOM_RETURN_BAR_HEIGHT + 4;
-        const safeCenterY = (top - H / 2) / 2;
-        // 标题外沿与底部返回区比主底板更靠外，居中时必须计入这两部分。
-        const contentTop = top - 18;
-        const contentBottom = -H / 2 + BOTTOM_RETURN_BAR_HEIGHT - 13;
-        const lbContentH = contentTop - contentBottom;
-        const safeH = top + H / 2;
-        // 令左右留白与安全区内的上下留白相等；高宽接近时保留可读的最小尺寸。
-        const balancedScale = (safeH - W) / Math.max(1, lbContentH - panelW);
-        const lbScale = Math.max(0.78, Math.min(0.94,
-            Number.isFinite(balancedScale) && balancedScale > 0 ? balancedScale : 0.88));
-        const ov = mkNode(screen, 'LeaderboardContent', 0, 0, W, H);
-        ov.setScale(lbScale, lbScale, 1);
-        ov.setPosition(0, safeCenterY - (contentTop + contentBottom) / 2 * lbScale, 0);
-        mkCard(ov, 0, (panelTop + panelBottom) / 2, panelW, panelTop - panelBottom, {
-            fill: '#2A1512', topFill: '#5E2B21', bottomFill: '#1B0E0C',
-            stroke: '#E0A375', strokeWidth: 2.4, radius: 12, glow: '#FFB070', glowAlpha: 30,
-        });
-        // 面板内部吞掉触摸，避免操作榜单时穿透到下层界面。
-        const panelInputTop = contentTop;
-        const panelInput = mkNode(ov, 'LeaderboardPanelInput', 0,
-            (panelInputTop + panelBottom) / 2, panelW, panelInputTop - panelBottom);
-        panelInput.addComponent(BlockInputEvents);
-        mkRect(ov, '#D99A72', 0, panelTop - 26, panelW - 34, 2, 170);
-        mkRect(ov, '#B8775C', 0, panelBottom + 16, panelW - 34, 2, 180);
-        for (const sx of [-1, 1]) {
-            for (const sy of [panelTop - 22, panelBottom + 22]) {
-                const rivet = mkNode(ov, 'RankingRivet', sx * (panelW / 2 - 16), sy, 12, 12);
-                const rg = rivet.addComponent(Graphics);
-                rg.fillColor = uiHex('#F2C49F'); rg.circle(0, 0, 4); rg.fill();
-                rg.fillColor = uiHex('#5A2A20'); rg.circle(1, -1, 1.5); rg.fill();
-            }
-        }
-        mkCard(ov, 0, top - 70, panelW - 62, 104, {
-            fill: '#4A241C', topFill: '#9C4E35', bottomFill: '#32160F',
-            stroke: '#FFD0A0', strokeWidth: 2, radius: 10, glow: '#FFD0A0', glowAlpha: 32,
-        });
-        mkSigil(ov, 'trophy', 0, top - 30, 27, '#FFE1C5', 240);
-        mkLabel(ov, '排 行 榜', 52, '#FFF0DC', 0, top - 69, panelW - 190, 66, { bold: true, wrap: false });
-        mkLabel(ov, 'R A N K I N G', 16, '#F7C69B', 0, top - 108, 300, 24, { bold: true, wrap: false });
-        const category = this.lbKind;
-        const isStage = category === 'stage';
-        this.leftLabel(ov, agreed ? '全服玩家永久进度' : '未开启云端榜单 · 仅显示个人进度',
-            13, agreed ? '#B8F0C6' : '#FFC2B0', -W / 2 + 50, top - 139, panelW - 100, 24);
 
-        const cacheKey = `${category}_${this.lbPeriod}`;
-        const onlineData = this.lbCache[cacheKey];
-        if (agreed && !onlineData && !this.lbLoading) this.loadLb(this.lbPeriod);
-
-        const stageProgress = currentStageProgress();
-        const stageScore = stageProgress.stage;
-        const waveScore = stageProgress.wave;
-        const powerScore = currentPowerScore();
-        let myValue = isStage ? stageScore : powerScore;
-        let myWave = waveScore;
-        let myRank = 0;
-        let subText = '';
-        let raw: { rank: number; name: string; avatarUrl?: string; kills: number; time: number; speed: number;
-            stage?: number; wave?: number; power?: number; me?: boolean }[] = [];
-
-        if (agreed && onlineData?.online) {
-            myValue = (isStage ? onlineData.myStage : onlineData.myPower) || 0;
-            myWave = onlineData.myWave || 0;
-            myRank = onlineData.myRank;
-            subText = onlineData.note;
-            raw = onlineData.entries.map((r, i) => ({
-                rank: r.rank || i + 1, name: r.name, avatarUrl: r.avatarUrl || '',
-                kills: r.kills, time: r.time,
-                speed: r.speed || 1, stage: r.stage || 0, wave: r.wave || 0,
-                power: r.power || 0, me: r.me === true,
-            }));
-        } else if (!agreed) {
-            subText = '开启云端榜单后可查看全服排名';
-        } else {
-            subText = onlineData?.note
-                || (this.lbLoading ? '正在连接全服榜单…' : '全服榜单暂未开放');
-        }
-
-        const bestLabel = isStage ? '我的关卡 / 波数' : '我的攻击力';
-        mkLabel(ov, subText, 14, '#D8B9A9', 0, top - 164, W - 104, 22, { wrap: false });
-
-        // 前三名采用金 / 银 / 铜独立奖台，冠军居中且卡面更高；只改变展示，不改变排序。
-        const podium = [
-            { slot: raw[1], rank: 2, x: -194, y: top - 286, w: 174, h: 214, color: '#D8ECF8', fill: '#24404F' },
-            { slot: raw[0], rank: 1, x: 0, y: top - 296, w: 190, h: 244, color: '#FFE08A', fill: '#5A3B1C' },
-            { slot: raw[2], rank: 3, x: 194, y: top - 286, w: 174, h: 214, color: '#F5B48A', fill: '#4A2A1D' },
-        ];
-        podium.forEach(p => {
-            const ghost = !p.slot;
-            const name = p.slot ? lbDisplayName(p.slot) : '虚位以待';
-            const avatarUrl = p.slot ? lbDisplayAvatar(p.slot) : '';
-            const card = mkCard(ov, p.x, p.y, p.w, p.h, {
-                fill: ghost ? '#2A1813' : p.fill,
-                topFill: ghost ? '#42261E' : p.color,
-                bottomFill: ghost ? '#1F110E' : '#2A1712', stroke: ghost ? '#8A5A48' : p.color,
-                strokeWidth: p.rank === 1 ? 2.4 : 1.8, radius: 12,
-                glow: ghost ? undefined : p.color, glowAlpha: p.rank === 1 ? 64 : 38, shadow: true,
-            });
-            mkSigil(card, p.rank === 1 ? 'crown' : 'shield', 0, p.h / 2 - 25,
-                p.rank === 1 ? 34 : 28, ghost ? '#B0806A' : p.color, 240);
-            const avatarY = p.h / 2 - 58;
-            const avatarR = p.rank === 1 ? 31 : 28;
-            const avatar = mkNode(card, 'RankAvatar', 0, avatarY, avatarR * 2, avatarR * 2);
-            const ag = avatar.addComponent(Graphics);
-            ag.fillColor = uiHex(ghost ? '#2E1A14' : '#3A2119'); ag.circle(0, 0, avatarR); ag.fill();
-            ag.lineWidth = 3; ag.strokeColor = uiHex(ghost ? '#8A5A48' : p.color, 235);
-            ag.circle(0, 0, avatarR); ag.stroke();
-            ag.lineWidth = 1; ag.circle(0, 0, avatarR - 6); ag.stroke();
-            mkLabel(avatar, ghost ? '？' : (Array.from(name)[0] || '战'), 25,
-                ghost ? '#B0806A' : p.color, 0, 0, avatarR * 2 - 10, 42, { bold: true, wrap: false });
-            if (!ghost && avatarUrl) {
-                const avatarImage = mkSprite(avatar, null, 0, 0, avatarR * 2 - 6, avatarR * 2 - 6);
-                this.paintAvatar(avatarImage, avatarUrl);
-            }
-            const shortName = name.length > 6 ? `${name.slice(0, 6)}…` : name;
-            const nameY = p.h / 2 - 110;
-            mkLabel(card, shortName, 18, ghost ? '#C7A18D' : '#FFF0DC',
-                0, nameY, p.w - 18, 24, { bold: !ghost, wrap: false });
-            mkLabel(card, p.slot
-                ? (isStage ? `第 ${p.slot.stage || 0} 关` : `${GD.formatNum(p.slot.power || 0)} 攻击`)
-                : '—', 19, ghost ? '#A9806C' : p.color, 0, nameY - 26, p.w - 18, 24,
-                { bold: true, wrap: false });
-            mkLabel(card, p.slot && isStage
-                ? `${p.slot.wave || 0} 波`
-                : ghost ? '等待挑战者' : '基础攻击', 12,
-            ghost ? '#A9806C' : '#E3C4B2', 0, -50, p.w - 16, 16, { wrap: false });
-            mkLabel(card, `${p.rank}`, p.rank === 1 ? 40 : 36,
-                ghost ? '#8A6452' : p.color, 0, -p.h / 2 + 27, 82, 38, { bold: true, wrap: false });
-        });
-
-        // 第 4 名起使用紧凑金属榜单行，显示分类主数值与另一项永久进度。
-        // 固定排名卡上移，避免与底部「关卡榜 / 攻击榜」页签重叠遮挡。
-        const ownH = 70, ownY = -H / 2 + 188;
-        const listTop = top - 452;
-        const listBottom = ownY + ownH / 2 + 12;
-        const listH = Math.max(160, listTop - listBottom);
-        const rowW = panelW - 44, rowH = 66, cardRowH = 58;
-        const contentH = Math.max(7 * rowH, listH);
-        const list = this.scrollList(ov, 0, (listTop + listBottom) / 2, rowW + 12, listH, contentH);
-        list.content.setPosition(0, (listH - contentH) / 2, 0);
-        const padX = 12, rankW = 52, avatarW = 48, nameW = 260, detailW = 120;
-        const valueW = rowW - padX * 2 - rankW - avatarW - nameW - detailW;
-        for (let i = 0; i < 7; i++) {
-            const slot = raw[i + 3];
-            const ghost = !slot;
-            const rank = i + 4;
-            const y = contentH / 2 - rowH / 2 - i * rowH;
-            const mine = !ghost && slot.me === true;
-            const row = mkCard(list.content, 0, y, rowW, cardRowH, {
-                fill: ghost ? '#2A1813' : mine ? '#5C3A20' : (i % 2 ? '#36211A' : '#3F2820'),
-                topFill: mine ? '#8A5A2E' : '#573428',
-                stroke: ghost ? '#6B463A' : mine ? '#FFD0A0' : '#B57A5E',
-                strokeWidth: mine ? 1.6 : 1.1, radius: 8, shadow: false,
-            });
-            const left = -rowW / 2 + padX;
-            const medal = mkNode(row, 'RankHex', left + 22, 0, 42, 42);
-            const mg = medal.addComponent(Graphics);
-            mg.fillColor = uiHex(ghost ? '#3A211A' : '#7A4630');
-            mg.moveTo(-18, 10); mg.lineTo(0, 20); mg.lineTo(18, 10);
-            mg.lineTo(18, -10); mg.lineTo(0, -20); mg.lineTo(-18, -10); mg.close(); mg.fill();
-            mg.lineWidth = 1; mg.strokeColor = uiHex(ghost ? '#6B463A' : '#D99A72'); mg.stroke();
-            mkLabel(medal, `${rank}`, 18, ghost ? '#A9806C' : '#FFF0DC', 0, 0, 36, 30, { bold: true, wrap: false });
-            const name = ghost ? '虚位以待' : lbDisplayName(slot);
-            const avatarUrl = ghost ? '' : lbDisplayAvatar(slot);
-            const avatar = mkCard(row, left + rankW + 20, 0, 38, 38, {
-                fill: ghost ? '#2E1A14' : '#4A2A20', stroke: ghost ? '#6B463A' : '#E0A375',
-                strokeWidth: 1.2, radius: 5, shadow: false,
-            });
-            mkLabel(avatar, ghost ? '' : (Array.from(name)[0] || '战'), 17,
-                ghost ? '#A9806C' : '#FFF0DC', 0, 0, 32, 30, { bold: true, wrap: false });
-            if (!ghost && avatarUrl) {
-                const avatarImage = mkSprite(avatar, null, 0, 0, 34, 34);
-                this.paintAvatar(avatarImage, avatarUrl);
-            }
-            const shownName = name.length > 8 ? `${name.slice(0, 8)}…` : name;
-            this.leftLabel(row, shownName, 19, ghost ? '#B8907C' : '#FFF0DC',
-                left + rankW + avatarW, 0, nameW, 34, !ghost && mine);
-            mkLabel(row, ghost ? '—' : (isStage ? `${slot.wave || 0} 波` : '基础攻击'), 14,
-                ghost ? '#A9806C' : '#E3C4B2',
-                left + rankW + avatarW + nameW + detailW / 2, 0, detailW, 30, { wrap: false });
-            mkLabel(row, ghost ? '—' : (isStage ? `第 ${slot.stage || 0} 关` : `${GD.formatNum(slot.power || 0)}`), 18,
-                ghost ? '#A9806C' : '#FFE1C5',
-                left + rankW + avatarW + nameW + detailW + valueW / 2, 0, valueW, 34,
-                { align: 'right', bold: !ghost, wrap: false });
-        }
-
-        // 固定自己的排名卡，滚动榜单时仍能看到个人位置。
-        const own = mkCard(ov, 0, ownY, rowW, ownH, {
-            fill: '#5A341F', topFill: '#A05E36', bottomFill: '#3A1F14',
-            stroke: '#FFC78F', strokeWidth: 1.8, radius: 9, glow: '#FFB070', glowAlpha: 30, shadow: false,
-        });
-        mkLabel(own, myRank > 0 ? `${myRank}` : '—', 25, '#FFF0DC',
-            -rowW / 2 + 28, 7, 46, 36, { bold: true, wrap: false });
-        this.leftLabel(own, '我的排名', 12, '#F0C7A6', -rowW / 2 + 7, -22, 58, 18);
-        const myName = save.leaderboardAnonymous ? '匿名战士'
-            : (save.nicknameSource === 'wechat' && save.nickname ? save.nickname : '微信玩家');
-        const ownAvatarX = -rowW / 2 + 82;
-        const ownAvatar = mkCard(own, ownAvatarX, 0, 46, 46, {
-            fill: '#3A2119', stroke: '#FFD0A0', strokeWidth: 1.2, radius: 7, shadow: false,
-        });
-        mkLabel(ownAvatar, Array.from(myName)[0] || '战', 20, '#FFE1C5', 0, 0, 38, 32,
-            { bold: true, wrap: false });
-        if (!save.leaderboardAnonymous && save.wxAvatarUrl) {
-            this.paintAvatar(mkSprite(ownAvatar, null, 0, 0, 42, 42), save.wxAvatarUrl);
-        }
-        this.leftLabel(own, myName, 21, '#FFF0DC', -rowW / 2 + 118, 8, 176, 32, true);
-        this.leftLabel(own, bestLabel, 13, '#F0C7A6', -rowW / 2 + 118, -20, 176, 20);
-        mkLabel(own, isStage ? `第 ${myValue} 关 · ${myWave} 波` : `${GD.formatNum(myValue)} 攻击`, 21, '#FFF0DC',
-            rowW / 2 - 100, 0, 170, 38, { align: 'right', bold: true, wrap: false });
-
-        const segW = 258, segY = -H / 2 + 102;
-        [{ key: 'stage' as const, name: '关卡榜', icon: 'crown' as const },
-            { key: 'power' as const, name: '攻击榜', icon: 'sword' as const }].forEach((item, i) => {
-            const on = this.lbKind === item.key;
-            const x = (i === 0 ? -1 : 1) * (segW / 2 + 6);
-            const tab = mkTab(ov, item.name, x, segY, segW, 58, on, () => {
-                if (this.lbKind === item.key) return;
-                this.lbKind = item.key;
-                this.showLeaderboard();
-            }, { fontSize: 23, theme: lbTheme });
-            mkSigil(tab, item.icon, -segW / 2 + 36, 1, 24, on ? '#FFF0DC' : '#D9B09C', 240);
-        });
-        this.mkReturnButton(screen, () => this.goBack(), 0, -H / 2 + 32,
-            { width: 220, height: 42, fontSize: 18 });
-        animateScreenIn(screen);
-    }
-
-    // 异步拉取全网榜数据，回来时仅当排行榜仍在前台才重绘
-    private loadLb(period: string): void {
-        const cacheKey = `${this.lbKind}_${period}`;
-        const token = ++this.lbReqId;
-        this.lbLoading = true;
-        fetchLeaderboard(period as any, this.lbKind).then(d => {
-            if (token !== this.lbReqId) return;
-            this.lbLoading = false;
-            this.lbCache[cacheKey] = d;
-            if (this.overlay && this.overlay.isValid && this.overlay.name === 'Leaderboard') {
-                this.showLeaderboard();
-            }
-        }).catch(e => {
-            if (token !== this.lbReqId) return;
-            this.lbLoading = false;
-            console.warn('[LB] load failed', e);
-            if (this.overlay && this.overlay.isValid && this.overlay.name === 'Leaderboard') {
-                this.showLeaderboard();
-            }
-        });
-    }
+    private showLeaderboard(): void { this.lbSys.showLeaderboard(); }
 
     // ===== 100 关纵向列表：每关一份财宝 + 攻击 + 生命，可看广告双倍 =====
-    private buildAchvPage(ov: Node, initialOffset = -1): void {
-        const W = ov.getComponent(UITransform)?.width || this.W;
-        const H = ov.getComponent(UITransform)?.height || this.H;
-        const top = H / 2;
-        const cardW = W - 44;
-        const gap = 10;
-        const rowH = 92;
-        const listTop = top - 224;
-        const listBottom = -H / 2 + 104;
-        const listH = Math.max(150, listTop - listBottom);
-        const tracks = STAGE_REWARDS
-            .map(def => getStageRewardProgress(def.stage))
-            .filter((p): p is NonNullable<typeof p> => p !== null);
-        const contentH = tracks.length * (rowH + gap) + 42;
-        const maxScroll = Math.max(0, contentH - listH);
-        let offset = Math.max(0, Math.min(maxScroll, Math.floor(initialOffset) || 0));
-        if (initialOffset < 0) {
-            const focusIndex = Math.max(0, tracks.findIndex(p => p.claimable || !p.cleared));
-            offset = Math.max(0, Math.min(maxScroll, focusIndex * (rowH + gap) - 12));
-        }
-        const list = this.scrollList(ov, 0, (listTop + listBottom) / 2, W - 24,
-            listH, contentH, offset);
-        const bind = (node: Node, cb: () => void) => this.tapInView(list.view, node, cb);
-
-        tracks.forEach((p, index) => {
-            const def = p.def;
-            const y = contentH / 2 - 12 - rowH / 2 - index * (rowH + gap);
-            const card = mkCard(list.content, 0, y, cardW, rowH, {
-                fill: SOLID_CARD_FILLS[index % SOLID_CARD_FILLS.length],
-                stroke: p.claimable ? '#E2B85C' : p.claimed ? '#5A513D' : '#393735',
-                strokeWidth: p.claimable ? 1.8 : 1,
-                radius: 10,
-                accent: p.claimable ? '#E8B95C' : '#6F6552',
-                glow: p.claimable ? '#D8AE58' : undefined,
-                glowAlpha: p.claimable ? 32 : 0,
-                shadow: false,
-            });
-
-            this.leftLabel(card, `第 ${def.stage} 关`, 22,
-                p.claimed ? '#A99C82' : p.claimable ? UI.gold : UI.text,
-                -cardW / 2 + 22, 22, 140, 30, true);
-            this.leftLabel(card, `财宝 +${def.treasure}  攻击 +${def.attack}  生命 +${def.hp}`, 15,
-                p.claimed ? '#77705F' : p.claimable ? '#A9DFB9' : UI.muted,
-                -cardW / 2 + 22, -17, 350, 26, p.claimable);
-            mkLabel(card, p.claimed ? '已领取' : p.claimable ? '可领取' : '未通关', 14,
-                p.claimed ? UI.success : p.claimable ? '#F0CE7D' : UI.dim,
-                178, 22, 120, 22,
-                { align: 'right', bold: p.claimable, wrap: false });
-
-            const grant = (doubled: boolean): void => {
-                const result = claimStageReward(def.stage, doubled);
-                if (!result.ok || !result.reward) {
-                    this.toast(result.reason === 'claimed' ? '该关奖励已领取' : '请先通关该关卡');
-                    return;
-                }
-                audioMgr.play('reward', 0.65, 120);
-                const reward = result.reward;
-                if (this.overlay?.isValid && this.overlay.name === 'Achievements') {
-                    this.showAchievements(list.getOffset());
-                }
-                this.toast(`第 ${def.stage} 关${doubled ? '双倍' : ''} · 财宝 +${reward.treasure} · 攻击 +${reward.attack} · 生命 +${reward.hp}`);
-            };
-
-            mkButton(card, p.claimed ? '已领取' : p.claimable ? '领取' : '未解锁',
-                132, -18, () => {
-                    if (!p.claimable || this.growthAdStage !== null) return;
-                    grant(false);
-                }, {
-                    variant: p.claimed || !p.claimable ? 'disabled' : 'primary',
-                    width: 82, height: 44, fontSize: 17,
-                    enabled: p.claimable, bind,
-                });
-            const localAdMock = isLocalGrowthAdMock();
-            mkButton(card, localAdMock ? '模拟双倍' : '广告双倍', 242, -18, () => {
-                if (!p.claimable || this.growthAdStage !== null) return;
-                this.growthAdStage = def.stage;
-                const adPromise = localAdMock
-                    ? showLocalGrowthAdMock()
-                    : showRewardedAd(REWARDED_AD_UNIT_GROWTH);
-                adPromise.then(adResult => {
-                    if (this.growthAdStage === def.stage) this.growthAdStage = null;
-                    if (adResult !== 'completed') {
-                        this.toast(adResult === 'unavailable' ? '广告暂不可用，未发放双倍奖励' : '未完整观看广告，未发放双倍奖励');
-                        return;
-                    }
-                    grant(true);
-                }).catch(() => {
-                    if (this.growthAdStage === def.stage) this.growthAdStage = null;
-                    this.toast('广告播放失败，未发放双倍奖励');
-                });
-            }, {
-                variant: p.claimed || !p.claimable ? 'disabled' : 'secondary',
-                width: 112, height: 44, fontSize: 15,
-                enabled: p.claimable, bind,
-            });
-        });
-
-        mkLabel(list.content, '通关后领取 · 每关一次 · 普通领取与广告双倍二选一', 14, UI.dim,
-            0, -contentH / 2 + 18, cardW, 22, { wrap: false });
-    }
 
     // ===== 武器：圣剑 / 战意矩阵 + 皮肤，共用战魂，整页滚动 =====
-    private showMatrixGrowth(initialOffset = 0): void {
-        const W = this.W, H = this.H, top = H / 2 - wxTopInset();
-        const ov = this.openScreen('MatrixGrowth', () => this.showMenu(), { theme: UI_THEMES.skins });
-        mkPageHeader(ov, '武器', top, () => this.showMenu(), '',
-            { ornaments: false, divider: false, theme: UI_THEMES.skins });
-        const soulBadge = mkResourceBadge(ov, `战魂 ${GD.formatNum(save.skinFragments)}`,
-            0, top - 118, 300, { icon: 'soul', iconFrame: this.sf('mainicon/soul'),
-                iconW: 38, iconH: 48, color: '#E0C58D', fontSize: 19 });
-        tap(soulBadge, () => this.toast('战魂可通过每 10 波宝箱与财宝商店获得', top - 166));
+    private showMatrixGrowth(initialOffset = 0): void { this.matrixSys.showMatrixGrowth(initialOffset); }
 
-        // 圣剑/战意与两侧成长面板整体上移，收紧资源栏下方的空白；列表内部间距保持不变。
-        const viewTop = top - 146;
-        const viewBottom = -H / 2 + 96;
-        const cardW = W - 64;
-        const skinCardH = 184, skinGap = 16, skinStartD = 574;
-        const contentH = skinStartD + GD.SKINS.length * (skinCardH + skinGap) + 24;
-        const list = this.scrollList(ov, 0, (viewTop + viewBottom) / 2, W,
-            viewTop - viewBottom, contentH, initialOffset);
-        const cy = (distanceFromTop: number): number => contentH / 2 - distanceFromTop;
-        const bind = (node: Node, cb: () => void): void => this.tapInView(list.view, node, cb);
-
-        for (const kind of ['ult', 'rage'] as MatrixKind[]) {
-            const def = MATRIX_DEFS[kind];
-            const x = kind === 'ult' ? -174 : 174;
-            this.mkMatrixDevice(list.content, x, cy(72), kind);
-            mkLabel(list.content, kind === 'ult' ? '圣剑' : '战意', 22, def.color,
-                x, cy(150), 260, 32, { bold: true, wrap: false });
-        }
-
-        const panelTopD = 180;
-        const rowH = 56, rowGap = 2, panelPadY = 8;
-        const visibleStats = MATRIX_DEFS.ult.stats.filter(stat => !stat.legacy);
-        const panelH = panelPadY * 2 + visibleStats.length * rowH + (visibleStats.length - 1) * rowGap;
-        const panelCenterD = panelTopD + panelH / 2;
-        for (const kind of ['ult', 'rage'] as MatrixKind[]) {
-            const def = MATRIX_DEFS[kind];
-            const x = kind === 'ult' ? -174 : 174;
-            mkCard(list.content, x, cy(panelCenterD), 342, panelH, {
-                fill: METAL.base, topFill: METAL.raised, bottomFill: METAL.well,
-                stroke: METAL.edgeSoft, strokeWidth: 1.6, level: 'card', shadow: false,
-            });
-            def.stats.filter(stat => !stat.legacy).forEach((stat, i) => {
-                const y = cy(panelTopD + panelPadY + rowH / 2 + i * (rowH + rowGap));
-                this.mkMatrixStatRow(list.content, kind, stat.key, x, y, 326, rowH, bind, () => {
-                    this.showMatrixGrowth(list.getOffset());
-                });
-            });
-        }
-        mkLabel(list.content, '皮肤', 30, '#F2D99B', 0, cy(510), cardW, 36,
-            { bold: true, wrap: false });
-        mkLabel(list.content, '皮肤仅改变外观与武器尺寸，不影响战斗属性',
-            15, UI.muted, 0, cy(540), cardW, 24, { wrap: false });
-
-        GD.SKINS.forEach((skin, i) => {
-            const unlocked = save.skins.unlocked.indexOf(skin.key) >= 0;
-            const selected = save.skins.selected === skin.key;
-            const y = cy(skinStartD + i * (skinCardH + skinGap) + skinCardH / 2);
-            const accent = selected ? '#F2D276' : unlocked ? '#7E765F' : '#4C4335';
-            const card = mkCard(list.content, 0, y, cardW, skinCardH, {
-                fill: '#15120E', topFill: selected ? '#332817' : '#211B15',
-                bottomFill: '#0A0908', stroke: accent, strokeWidth: selected ? 2 : 1.3,
-                radius: 10, glow: selected ? '#D8B76A' : undefined, glowAlpha: 28, shadow: false,
-            });
-            const portraitH = skinCardH - 18;
-            const sf = this.sf(`skin/${skin.key}`);
-            const portraitW = Math.min(142,
-                portraitH * (sf && sf.rect.height > 0 ? sf.rect.width / sf.rect.height : 0.75));
-            const portrait = mkSprite(card, sf, -cardW / 2 + 12 + portraitW / 2, 0, portraitW, portraitH);
-            if (!unlocked) portrait.color = new Color(125, 125, 125, 255);
-
-            const textX = -cardW / 2 + 166;
-            this.leftLabel(card, skin.name, 24, selected ? '#FFE6A0' : unlocked ? UI.text : '#B4AA98',
-                textX, 60, 230, 32, true);
-            mkLabel(card, selected ? '使用中' : unlocked ? '已拥有' : '未解锁', 15,
-                selected ? '#F2D276' : unlocked ? UI.success : UI.dim,
-                cardW / 2 - 102, 60, 170, 24, { align: 'right', bold: true, wrap: false });
-            this.leftLabel(card, skin.tagline, 16, unlocked ? UI.muted : UI.dim,
-                textX, 29, 330, 26);
-
-            const actionW = 154, actionH = 50;
-            const actionX = cardW / 2 - actionW / 2 - 20;
-            const actionY = -skinCardH / 2 + 38;
-            if (selected) {
-                mkButton(card, '使用中', actionX, actionY, () => undefined,
-                    { width: actionW, height: actionH, fontSize: 18, variant: 'disabled', bind });
-            } else if (unlocked) {
-                mkButton(card, '选择', actionX, actionY, () => {
-                    if (!selectOwnedSkin(skin.key)) {
-                        this.toast('请先解锁该皮肤');
-                        return;
-                    }
-                    audioMgr.play('upgrade', 0.55, 120);
-                    this.showMatrixGrowth(list.getOffset());
-                }, { width: actionW, height: actionH, fontSize: 19, variant: 'secondary', bind });
-            } else {
-                mkButton(card, `解锁 ${skin.fragmentCost}`, actionX, actionY, () => {
-                    const result = unlockSkinWithFragments(skin.key);
-                    if (!result.ok) {
-                        if (result.reason === 'poor') this.toast(`战魂不足 · 还需 ${result.shortage}`);
-                        else if (result.reason === 'owned') this.toast('该皮肤已拥有');
-                        else this.toast('当前无法解锁');
-                        return;
-                    }
-                    audioMgr.play('reward', 0.75, 120);
-                    this.toast(`已解锁皮肤 · ${skin.name}`);
-                    this.showMatrixGrowth(list.getOffset());
-                }, { width: actionW, height: actionH, fontSize: 18, variant: 'primary', bind });
-            }
-        });
-        animateScreenIn(ov);
-    }
-
-    private mkMatrixDevice(parent: Node, x: number, y: number, kind: MatrixKind): void {
-        const color = MATRIX_DEFS[kind].color;
-        const n = mkNode(parent, `MatrixDevice_${kind}`, x, y, 124, 124);
-        const g = n.addComponent(Graphics);
-        g.fillColor = uiHex('#111820', 240); g.circle(0, 0, 58); g.fill();
-        g.lineWidth = 4; g.strokeColor = uiHex(color, 235); g.circle(0, 0, 58); g.stroke();
-
-        const iconSize = 112;
-        const iconNode = mkNode(n, 'CircleIcon', 0, 0, iconSize, iconSize);
-        const mask = iconNode.addComponent(Mask);
-        mask.type = Mask.Type.GRAPHICS_ELLIPSE;
-        const art = mkNode(iconNode, 'IconArt', 0, 0, iconSize, iconSize);
-        const skin = save.skins.selected;
-        const fxKey = kind === 'ult' ? 'ultimate' : 'rage';
-        const ownSf = this.sf(`fx/${skin}_${fxKey}`);
-        const fxSf = ownSf || this.sf(`fx/default_${fxKey}`);
-        if (fxSf) {
-            // 与局内技能按钮使用同一皮肤贴图和内容框，裁成圆形后只保留武器技能图标。
-            const trimMap = kind === 'ult' ? ULT_ICON_TRIM : RAGE_ICON_TRIM;
-            const trim = (ownSf ? trimMap[skin] : trimMap.default) || trimMap.default;
-            const [tx, ty, tw, th] = trim;
-            const texW = fxSf.originalSize.width || (kind === 'ult' ? 704 : 448);
-            const texH = fxSf.originalSize.height || (kind === 'ult' ? 704 : 448);
-            const fit = iconSize / Math.max(tw, th);
-            const offX = (texW / 2 - (tx + tw / 2)) * fit;
-            const offY = ((ty + th / 2) - texH / 2) * fit;
-            const icon = mkSprite(art, fxSf, offX, offY, texW * fit, texH * fit);
-            icon.color = Color.WHITE;
-        } else {
-            mkSigil(art, kind === 'ult' ? 'sword' : 'skull', 0, 0, 58, color, 245);
-        }
-    }
-
-    private mkMatrixStatRow(parent: Node, kind: MatrixKind, key: MatrixStatKey,
-        x: number, y: number, w: number, rowH: number,
-        bind?: (node: Node, cb: () => void) => void, onUpgraded?: () => void): void {
-        const def = MATRIX_DEFS[kind];
-        const stat = def.stats.find(s => s.key === key)!;
-        const lv = getMatrixStatLevel(kind, key);
-        const cost = getMatrixUpgradeCost(kind, key);
-        const P = ACCOUNT_PANEL;
-        const card = mkNode(parent, `MatrixStat_${kind}_${key}`, x, y, w, rowH);
-        // 沿用主界面属性栏的配色与横向规格，进一步收紧图标和两行文字的上下间距。
-        const statArt = this.sf(`staticon/${key}`);
-        if (statArt) {
-            const sp = mkStatIcon(card, statArt, key, P.iconX, 0, P.iconSize);
-            sp.color = uiHex('#F0E2C7');
-        } else if (key === 'attack' || key === 'haste' || key === 'critRate' || key === 'critDamage') {
-            mkIcon(card, key, P.iconX, 0, 29, { color: '#F0E2C7' });
-        } else {
-            mkSigil(card, key === 'slow' ? 'shield' : 'hourglass', P.iconX, 0, 29, '#F0E2C7', 235);
-        }
-        const nameLabel = this.leftLabel(card, stat.name, P.nameFontSize, P.nameColor,
-            P.textLeft, P.nameY, P.nameW, 30, true);
-        nameLabel.enableWrapText = false;
-        nameLabel.overflow = Label.Overflow.SHRINK;
-        const valueLabel = this.leftLabel(card, matrixStatValue(kind, key, lv),
-            P.valueFontSize, P.valueColor, P.textLeft, P.valueY, P.valueW, 26);
-        valueLabel.enableWrapText = false;
-        valueLabel.overflow = Label.Overflow.SHRINK;
-        if (!this.mkSoulIcon(card, P.costIconX, 0, 21)) {
-            mkSigil(card, 'soul', P.costIconX, 0, 21, '#E0C58D');
-        }
-        mkRect(card, '#08090A', P.costX, 0, P.costW, P.costH, 255, 6, '#514435', 1);
-        const costLabel = mkLabel(card, cost === null ? '满级' : GD.formatNum(cost),
-            cost === null ? 15 : 21, cost === null ? UI.dim : '#FFFFFF',
-            P.costX, 0, P.costW - 6, 36, { bold: true, wrap: false });
-        costLabel.overflow = Label.Overflow.SHRINK;
-        const plus = mkCard(card, P.plusX, 0, P.plusSize, P.plusSize, {
-            fill: cost === null ? METAL.raised : STATE.plusFill,
-            topFill: cost === null ? '#4A4E55' : '#6DBB96',
-            stroke: cost === null ? '#6A6F78' : '#9BDDC0',
-            strokeWidth: 1.5, radius: 7, shadow: false,
-        });
-        mkLabel(plus, cost === null ? '—' : '+', 23, cost === null ? '#8F949C' : '#F2FFF6',
-            0, 1, 28, 30, { bold: true, wrap: false });
-        if (cost !== null) {
-            const upgrade = (): void => {
-                const result = upgradeMatrixStat(kind, key);
-                if (!result.ok) {
-                    if (result.reason === 'poor') this.toast(`${def.fragmentName}不足 · 还需 ${result.shortage}`);
-                    else if (result.reason === 'max') this.toast(`${stat.name}已满级`);
-                    return;
-                }
-                audioMgr.play('upgrade', 0.7, 120);
-                if (onUpgraded) onUpgraded();
-                else this.showMatrixGrowth();
-            };
-            if (bind) bind(plus, upgrade);
-            else tap(plus, upgrade);
-        }
-    }
 
     // ===== 结算页委托 =====
     // 副本结算 / 关卡结算 / 通用结果入口已拆到 ui/screens/battleResultScreen.ts。
