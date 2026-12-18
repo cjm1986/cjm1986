@@ -434,6 +434,51 @@ const STAGE_BOSSES = [
     'big_crimsonfall', 'super_lastember',
 ];
 
+interface StageKeyframe {
+    /** 关卡号 */
+    id: number;
+    /** 重复通关军资（首通拿 2 倍） */
+    gold: number;
+    /** 首通成就点 */
+    achv: number;
+    /** 每波时间预算（秒）；× 60 波 = 单关超时上限 */
+    perWaveSec: number;
+}
+
+// 关卡调参表：只有「关卡号 → 数值」，没有任何章节概念。
+// 段与段之间线性插值，改数值只动这张表，公式不用碰。
+// 设计意图：前 10 关给出即时正反馈（一局就能买一次升级），
+// 30 关后增速抬起来匹配属性升级成本，91–100 关作为终局冲刺段。
+const STAGE_KEYFRAMES: ReadonlyArray<StageKeyframe> = [
+    { id: 1, gold: 700, achv: 10, perWaveSec: 30 },
+    { id: 10, gold: 950, achv: 14, perWaveSec: 30.5 },
+    { id: 20, gold: 1550, achv: 18, perWaveSec: 31.5 },
+    { id: 30, gold: 2350, achv: 22, perWaveSec: 32.5 },
+    { id: 40, gold: 3350, achv: 26, perWaveSec: 34 },
+    { id: 50, gold: 4700, achv: 30, perWaveSec: 35.5 },
+    { id: 60, gold: 6300, achv: 35, perWaveSec: 37 },
+    { id: 70, gold: 8300, achv: 41, perWaveSec: 38.5 },
+    { id: 80, gold: 10800, achv: 47, perWaveSec: 40 },
+    { id: 90, gold: 14200, achv: 53, perWaveSec: 41.5 },
+    { id: 100, gold: 18850, achv: 60, perWaveSec: 42.5 },
+];
+
+// 关卡号落在哪一段，按段内比例取值
+function stageLerp(id: number, pick: (k: StageKeyframe) => number): number {
+    const n = STAGE_KEYFRAMES.length;
+    if (id <= STAGE_KEYFRAMES[0].id) return pick(STAGE_KEYFRAMES[0]);
+    if (id >= STAGE_KEYFRAMES[n - 1].id) return pick(STAGE_KEYFRAMES[n - 1]);
+    for (let i = 1; i < n; i++) {
+        const hi = STAGE_KEYFRAMES[i];
+        if (id <= hi.id) {
+            const lo = STAGE_KEYFRAMES[i - 1];
+            const r = (id - lo.id) / (hi.id - lo.id);
+            return pick(lo) + (pick(hi) - pick(lo)) * r;
+        }
+    }
+    return pick(STAGE_KEYFRAMES[n - 1]);
+}
+
 function stageRound50(n: number): number {
     return Math.max(0, Math.round(n / 50) * 50);
 }
@@ -449,13 +494,8 @@ export function stageWaveMobCount(stageId: number, waveIndex: number): number {
 
 export const STAGE_DEFS: StageDef[] = Array.from({ length: 100 }, (_, i) => {
     const id = i + 1;
-    const t = (id - 1) / 99;
-    // 时间预算：每波 30s 起、随关卡涨到 42.5s，60 波合计 1800–2550s，
-    // 与旧 10 章表的时长区间完全一致，超时判定与挂机折算口径不变。
-    const durationSec = Math.ceil((30 + 12.5 * t) * STAGE_WAVES_PER_STAGE);
-    // 军资：首关 700、末关 18870，与旧表两端对齐；中间用二次曲线插值，
-    // 去掉章界跳变但不改变各阶段的经济量级（第 50 关约 5300，和旧第 5 章持平）。
-    const repeatGold = stageRound50(700 + 18170 * t * t);
+    const repeatGold = stageRound50(stageLerp(id, k => k.gold));
+    const durationSec = Math.round(stageLerp(id, k => k.perWaveSec) * STAGE_WAVES_PER_STAGE);
     const bossIndex = Math.min(STAGE_BOSSES.length - 1, Math.floor((id - 1) / 10));
     return {
         id,
@@ -465,7 +505,7 @@ export const STAGE_DEFS: StageDef[] = Array.from({ length: 100 }, (_, i) => {
             stageWaveMobCount(id, w)),
         firstGold: repeatGold * 2,
         repeatGold,
-        firstAchv: Math.round(10 + 50 * t),
+        firstAchv: Math.round(stageLerp(id, k => k.achv)),
         bossKey: id % 10 === 0 ? STAGE_BOSSES[bossIndex] : undefined,
     };
 });

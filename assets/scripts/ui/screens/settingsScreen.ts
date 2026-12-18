@@ -3,7 +3,7 @@ import { BlockInputEvents, Color, EventTouch, game, Graphics, Label, UITransform
 import { audioMgr } from '../../AudioMgr';
 import { deleteMyLeaderboard, getLeaderboardPlayerId, setCloudEnabled, syncLeaderboardIdentity } from '../../LeaderboardService';
 import { clearLocalGameData, consumeNicknameResetNotice, persist, readSaveHistory, restoreSaveHistory, save } from '../../SaveData';
-import { animateScreenIn, drawBackdrop, mkButton, mkCard, mkChip, mkEmptyState, mkLabel, mkNode, mkPageHeader, mkRect, mkScrim, mkSigil, mkSprite, tap, TYPE, UI, UI_THEMES, uiHex, wxTopInset } from '../../UIKit';
+import { animateScreenIn, BACK_BUTTON_PALETTE, drawBackdrop, mkButton, mkCard, mkChip, mkEmptyState, mkLabel, mkNode, mkPageHeader, mkRect, mkScrim, mkSigil, mkSprite, tap, TYPE, UI, UI_THEMES, uiHex, wxTopInset } from '../../UIKit';
 import * as GD from '../../GameData';
 
 /**
@@ -103,9 +103,10 @@ export class SettingsScreen {
             { width: btnW, height: 78, fontSize: 27, variant: 'danger' });
         mkButton(ov, '兑换码', (btnW + 12) / 2, btnY, () => this.host.menuLocked('兑换码'),
             { width: btnW, height: 78, fontSize: 27, variant: 'secondary' });
-        const returnHost = mkNode(ov, 'SettingsReturnHost', 0, panelY, panelW, panelH);
-        this.host.mkReturnButton(returnHost, () => this.host.goBack(), 0, -panelH / 2 + 38,
-            { width: 210, height: 38, fontSize: 18, flat: true });
+        // 返回按钮放在面板内最下方，不再作为底条压在主界面导航上。
+        mkButton(panel, '返回主界面', 0, -panelH / 2 + 27, () => this.host.goBack(),
+            { width: panelW - 108, height: 44, fontSize: 19, variant: 'secondary',
+                palette: BACK_BUTTON_PALETTE, strokeWidth: 1.8 });
 
         const uid = getLeaderboardPlayerId();
         mkLabel(ov, `ID:${uid}`, 17, '#A9A296', 0, panelY - panelH / 2 - 37, W - 76, 26,
