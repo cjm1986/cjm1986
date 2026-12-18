@@ -191,6 +191,12 @@ export class SettingsScreen {
             { width: 210, height: 66, fontSize: 23, variant: 'secondary' });
         mkButton(panel, '确认清除', 125, -105, () => {
             clearLocalGameData();
+            // Web / 预览环境：整页重载最彻底，模块里的内存状态也会一起重建
+            const loc = (globalThis as { location?: { reload?: () => void } }).location;
+            if (loc && typeof loc.reload === 'function') {
+                loc.reload();
+                return;
+            }
             const scene = director.getScene();
             if (scene) director.loadScene(scene.name);
             else game.restart();

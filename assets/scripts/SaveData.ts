@@ -1130,6 +1130,17 @@ export const save: SaveState = {
     leaderboardOptOut: false,
 };
 
+// 出厂默认值快照：清数据 / 首次进入时用它就地重置 save 对象。
+// 必须是 JSON 快照（不是引用），否则后续读写会把默认值一起改掉。
+const SAVE_DEFAULTS_JSON = JSON.stringify(save);
+
+// 就地重置（保持 save 引用不变：其他模块都持有同一个对象）
+export function resetSaveToDefaults(): void {
+    const fresh = JSON.parse(SAVE_DEFAULTS_JSON) as Record<string, unknown>;
+    for (const key of Object.keys(save)) delete (save as unknown as Record<string, unknown>)[key];
+    Object.assign(save, fresh);
+}
+
 export type SkillUpgradeFailure = 'invalid' | 'max' | 'poor';
 
 export type SkillUpgradeResult = {
@@ -2566,6 +2577,8 @@ export function loadSave(): void {
             persist();
             return;
         }
+        // 关键：内存里的 save 也必须回到出厂值，否则场景重载后仍显示旧进度
+        resetSaveToDefaults();
         unlockAllPetsAndSkills();
         // 主键不存在属于全新安装/首次进入，旧键损坏不阻塞正常存档
         if (!ownRaw) return;
@@ -2642,9 +2655,14 @@ export function clearLocalGameData(): void {
     for (const key of keys) removeRaw(key);
     // 损坏档备份也属于本机进度，按前缀清理，避免手工恢复时重新看到旧数据。
     pruneSaveBackups(0);
-    allowPersist = false;
     pendingResume = false;
+    // 用户明确要求清档：内存对象同步回出厂值，并重新允许写入新档
+    resetSaveToDefaults();
+    allowPersist = true;
     unlockAllPetsAndSkills();
+    saveWriteFailStreak = 0;
+    saveFailNotified = false;
+    saveDegradedNotified = false;
 }
 
 // 连续写档失败次数：达到阈值时给一次「存档空间不足」提示
