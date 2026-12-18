@@ -114,6 +114,7 @@ const SKILL_ART_KEYS = [
 
 // 通关奖励配置与领取规则统一由 Achievements.ts 提供。
 
+@ccclass('GameRoot')
 export class GameRoot extends Component {
     private W = 720;
     private H = 1280;
