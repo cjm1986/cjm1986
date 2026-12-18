@@ -46,6 +46,8 @@ import { BattleProjectile } from './battle/battleProjectile';
 import type { BattleProjectileHost } from './battle/battleProjectile';
 import { BattleDamage } from './battle/battleDamage';
 import type { BattleDamageHost } from './battle/battleDamage';
+import { BattleDirector } from './battle/battleDirector';
+import type { BattleDirectorHost } from './battle/battleDirector';
 
 import {
     BATTLE_BOTTOM_LIFT, BATTLE_ITEM_SIGILS, BATTLE_TOP_GAP, BattleResult, BG_THEMES, BITE_INTERVAL_MS, BITE_WINDUP_MS, BLADE_HIT_DAMAGE, BladeWave, Blood, BLOOD_MAX, Boss, BOSS_TEMP_TINT, BossClawFx, BossTier, BOTTOM_RAIL_H, CHARGE_DASH_MS, CHARGE_DASH_SPEED, CHARGE_RECOVER_MS, CHARGE_TRIGGER_DIST, CHARGE_WINDUP_MS, Chest, CHEST_MAX, CONTACT_CAP_MULT, CONTACT_HP_CAP_RATIO, DARK_MOB_ART_ENABLED, DARK_MOB_HEIGHT, DEATH_ANIM_MAX, DeathAnim, DIFF_ATK_GROWTH, DIFF_GROWTH, DUNGEON_BOSS_ENRAGE_SEC, DUNGEON_GATE_STUN_MS, DungeonMechanic, DungeonMechanicKind, FLOAT_MAX, FloatText, GROUND_Y, HERO_RATIO, HERO_RING_CY, HERO_RING_LW_CORE, HERO_RING_LW_GLOW, HERO_RING_LW_MID, HERO_RING_R, HP_GROWTH_BONUS_PER_5, HP_GROWTH_PER_LEVEL, HUD_BANNER_BLOCK_H, HUD_TOP_LIFT, HUNT_BALLISTA_MAX_CHARGE, HUNT_STOMP_DAMAGE_RATIO, HUNT_STOMP_INTERRUPT_STAGGER_MS, HUNT_STOMP_WINDUP_MS, K, LANE_MARGIN, LEARNED_SKILL_DOWN, LEARNED_SKILL_ROW_STEP, MOB_ART_SCALE, MOB_BEHAVIOR_CAP, MOB_BEHAVIOR_SCALE, MOB_BEHAVIOR_TINT, MOB_FOOT_ANCHOR, MOB_HARD_CAP, MOB_NODE_POOL_MAX, MOB_NORMAL_BY_KIND, MOB_NORMAL_EXTRA_RATE, MOB_TIER_ATK, MOB_TIER_HP, MOB_TIER_KILLS, MOB_TIER_SCALE, MOB_TIER_SETS, MOB_TIER_WEIGHT, MobBehavior, MobProjectile, Monster, MONSTER_ENTRY_DROP, PLACEHOLDER_BODY, PROJ_HARD_CAP, PROJ_HIT_R, PROJ_SPEED, RAGE_ICON_TRIM, RAGE_WAVE_SCALE, REVIVE_CLEAR_RATIO, RUN_CARD_REROLL_COST, SEPARATE_CELL, SEPARATE_VERTICAL_RATIO, Shock, SHOOTER_INTERVAL_MS, SHOOTER_STANDOFF, SKILL_BTN_DROP, SKILL_CHEST_MAX, SKILL_ICON_CY, SKILL_ICON_D, SKILL_RING_PAD, SkillChest, SKIN_HEAD_CROP, SKIN_SLASH_ALIGN, SLOW_RATIO, Spark, SPAWN_ALPHA_MIN, SPAWN_GUARD_ELITE_MS, SPAWN_GUARD_MOB_MS, SPEED_LABELS, SPEED_TIERS, SPLIT_CHILD_HP, SPLIT_CHILD_SCALE, StageBattleConfig, ULT_ICON_TRIM, ULT_WAVE_SCALE, WAVE_ACTIVE_MAX, WaveRewardToast, WEAPON_ANCHOR_Y, WEAPON_FIRST_DELAY_MS, WEAPON_LEN, WEAPON_SKILL_DAMAGE_MULT,
@@ -356,6 +358,7 @@ export class Battle {
         this.dungeonSys = new BattleDungeon(this as unknown as BattleDungeonHost);
         this.shotSys = new BattleProjectile(this as unknown as BattleProjectileHost);
         this.dmgSys = new BattleDamage(this as unknown as BattleDamageHost);
+        this.dirSys = new BattleDirector(this as unknown as BattleDirectorHost);
         // 人物背后的暖色光晕，增强底部站位的存在感（随立绘等比收缩）
         const auraSize = Math.round(260 * HERO_RATIO);
         const auraNode = mkNode(this.playerNode, 'Aura', 0, Math.round(30 * HERO_RATIO), auraSize, auraSize);
@@ -934,7 +937,7 @@ export class Battle {
         this.dungeonSys.clearDungeonMechanics();
         this.applyBgTheme();
         if (this.isBossDungeon()) this.dungeonSys.startBossDungeon();
-        else this.startStageWave(0);
+        else this.dirSys.startStageWave(0);
         this.drawRangeRing();
         this.refreshHud(true);
     }
@@ -973,7 +976,7 @@ export class Battle {
     // 把一次实际伤害折成战功，只增不减；基准取当前难度下普通小怪血量
     private addMerit(dealtDamage: number): void {
         if (!(dealtDamage > 0)) return;
-        const base = Math.max(1, this.monsterHpForKind('normal'));
+        const base = Math.max(1, this.dirSys.monsterHpForKind('normal'));
         this.runMerit += (dealtDamage / base) * this.meritWeight(this.difficulty);
     }
 
@@ -999,62 +1002,21 @@ export class Battle {
         }
     }
 
-    private isMainStage(): boolean {
-        return !!this.stageConfig && this.stageConfig.dungeon !== true;
+    // ===== 刷怪委托 =====
+    // 刷怪与波次已拆到 battle/battleDirector.ts；
+    // 副本层/HUD 的 host 回调要用到的那几个入口保留同名公开方法。
+    private dirSys!: BattleDirector;
+
+    biteIntervalMs(): number { return this.dirSys.biteIntervalMs(); }
+    stageRemaining(): number { return this.dirSys.stageRemaining(); }
+    stageTitle(): string { return this.dirSys.stageTitle(); }
+    spawnMonster(kind?: string, atY?: number, forceTier?: string, atX?: number): boolean {
+        return this.dirSys.spawnMonster(kind, atY, forceTier, atX);
+    }
+    spawnBoss(tier: BossTier = 'elite', bossKey?: string): Boss | null {
+        return this.dirSys.spawnBoss(tier, bossKey);
     }
 
-    // 主线血量压制：每章（10 关）×1.55，抵消成长页/账号攻击的线性增长，
-    // 让第 100 关普通怪维持在 3~5 刀，而不是越往后越容易被一刀清屏。
-    private stagePressureScale(): number {
-        if (!this.isMainStage()) return 1;
-        const s = Math.max(1, Math.min(100, Math.floor(this.difficulty)));
-        return Math.pow(1.55, (s - 1) / 10);
-    }
-
-    // 同一关内随波次小幅提高血量；关底 BOSS 与小怪同口径（见 spawnBoss）。
-    private wavePressureScale(waveIndex = this.stageWaveIndex): number {
-        if (!this.isMainStage()) return 1;
-        const w = Math.max(0, Math.min(99, Math.floor(waveIndex)));
-        return 1 + 0.005 * w;
-    }
-
-    // 同屏小怪上限：主线按 1-100 关分段提升，副本保留原曲线。
-    private mobCapForDiff(): number {
-        const d = Math.max(1, this.difficulty);
-        if (!this.isMainStage()) return Math.min(30, 4 + Math.floor((d - 1) / 6));
-        const s = Math.min(100, d);
-        let cap: number;
-        if (s <= 10) cap = 8 + (s - 1) * 2 / 9;
-        else if (s <= 30) cap = 10 + (s - 10) * 3 / 20;
-        else if (s <= 60) cap = 13 + (s - 30) * 4 / 30;
-        else if (s <= 90) cap = 17 + (s - 60) * 4 / 30;
-        else cap = 21 + (s - 90) * 3 / 10;
-        return Math.max(1, Math.min(MOB_HARD_CAP, Math.round(cap)));
-    }
-
-    // 每波只有 3–8 只，适当放慢开局节奏；后期逐步缩短，最低 160ms。
-    private stageSpawnInterval(): number {
-        if (!this.isMainStage()) return 320;
-        const s = Math.max(1, Math.min(100, this.difficulty));
-        let interval: number;
-        if (s <= 10) interval = 520 - (s - 1) * 60 / 9;
-        else if (s <= 30) interval = 460 - (s - 10) * 60 / 20;
-        else if (s <= 60) interval = 400 - (s - 30) * 60 / 30;
-        else if (s <= 90) interval = 340 - (s - 60) * 60 / 30;
-        else interval = 280 - (s - 90) * 40 / 10;
-        if (this.stageWaveIndex >= 80) interval *= 0.9;
-        return Math.max(160, Math.round(interval));
-    }
-
-    // 高关卡啃咬间隔由 1200ms 缓慢缩短到 1000ms；副本保持 1200ms。
-    private biteIntervalMs(): number {
-        if (!this.isMainStage()) return BITE_INTERVAL_MS;
-        const s = Math.max(1, Math.min(100, this.difficulty));
-        return Math.round(BITE_INTERVAL_MS - Math.min(200, (s - 1) * 200 / 99));
-    }
-
-    // 新开局不再做任何养成折算：三围完全靠局内三选一，
-    // 续战的三围等级由 applyRunSnapshot 从快照 cards 恢复。
     private initRunProgression(): void {
         this.clearSkillChests();
         this.cardLv = {};
@@ -1144,7 +1106,7 @@ export class Battle {
 
         this.updateCamera();
 
-        this.updateStageSpawning(mdt);
+        this.dirSys.updateStageSpawning(mdt);
 
         // 普攻即刀光：按攻速节奏发射一轮基础刀光，伤害全部由刀光命中结算
         // 攻速 = 疾斩卡 + 饰品 + 基础特训 + 宠物攻速 buff
@@ -1174,7 +1136,7 @@ export class Battle {
         this.updateEnemies(mdt);
         if (this.ended) return;
         // 先结算本帧伤害/清波，再判超时，最后一击优先
-        this.checkStageEnd();
+        this.dirSys.checkStageEnd();
         if (this.ended) return;
         // 自动连射：怪物位置更新后判定，避免对入场保护/视野外目标空放
         this.updateAutoCast(sdt);
@@ -1321,177 +1283,6 @@ export class Battle {
         });
     }
 
-    private startStageWave(index: number): void {
-        const def = this.stageConfig?.def;
-        if (!def || index < 0 || index >= def.waves.length) return;
-        this.stageWaveIndex = index;
-        this.stagePending = def.waves[index];
-        this.stageSpawnTimer = this.stageSpawnInterval();
-        this.stageBossSpawned = false;
-        this.stageEliteSpawned = false;
-        // 波次专属机关不跨波保留
-        this.dungeonSys.clearWaveMechanics();
-        const dungeon = this.dungeonDef();
-        if (dungeon?.key === 'pet_1' && index >= 1) {
-            this.dungeonSys.spawnDungeonMechanic('gate', index);
-            this.spawnFloat('断闸升起 · 点击落下可重创兽群',
-                this.W / 2, this.H * 0.58, '#FFD36B', 1.2, 1500);
-        } else if (dungeon?.key === 'pet_2' && (index === 1 || index >= 3)) {
-            this.dungeonSys.spawnDungeonMechanic('crystal', index);
-            this.spawnFloat('寒晶浮现 · 点击减缓兽群',
-                this.W / 2, this.H * 0.58, '#BDEBFF', 1.2, 1500);
-        } else if (dungeon?.key === 'pet_3' && (index === 1 || index === 3)) {
-            this.dungeonSys.spawnDungeonMechanic('drum', index);
-            this.spawnFloat('兽王战鼓出现 · 点击提升攻速',
-                this.W / 2, this.H * 0.58, '#FFD36B', 1.2, 1500);
-        } else if (dungeon?.key === 'skill_1' && index === 1) {
-            this.dungeonSys.spawnDungeonMechanic('swordTomb', index);
-            this.spawnFloat('剑冢残影出现 · 点击重置技能冷却',
-                this.W / 2, this.H * 0.58, '#A9E2BC', 1.2, 1500);
-        } else if (dungeon?.key === 'skill_3' && (index === 2 || index === 4)) {
-            this.dungeonSys.spawnDungeonMechanic('stele', index);
-            this.spawnFloat('禁武碑出现 · 击碎获得武道领悟',
-                this.W / 2, this.H * 0.58, '#D9C8FF', 1.2, 1500);
-        }
-        this.spawnFloat(`第 ${index + 1} / ${def.waves.length} 波`, this.W / 2, this.H * 0.68,
-            '#FFD36B', 1.4, 1000);
-    }
-
-    // 固定波次编队：按上阵顺序取怪物类型；未配置时沿用原随机出怪
-    private stageWaveMonsterKind(waveIndex: number): string {
-        const def = this.stageConfig?.def;
-        const fixed = (def as GD.DungeonDef | undefined)?.fixedWaves?.[waveIndex];
-        if (def && fixed && fixed.length > 0) {
-            const total = def.waves[waveIndex] || fixed.length;
-            const spawned = Math.max(0, Math.min(fixed.length - 1, total - this.stagePending));
-            return fixed[spawned] || 'normal';
-        }
-        return this.chooseMonsterKind(waveIndex);
-    }
-
-    private updateStageSpawning(dtMs: number): void {
-        const def = this.stageConfig?.def;
-        if (!def) return;
-        // BOSS 副本只有开场的一只超级 BOSS，不刷任何小怪或额外首领。
-        if (this.isBossDungeon()) return;
-        if (this.stageIntermission > 0) {
-            this.stageIntermission -= dtMs;
-            if (this.stageIntermission > 0) return;
-            this.stageIntermission = 0;
-            this.startStageWave(this.stageWaveIndex + 1);
-        }
-
-        const interval = this.stageSpawnInterval();
-        const mobCap = Math.min(MOB_HARD_CAP, this.mobCapForDiff());
-        this.stageSpawnTimer += dtMs;
-        let burst = 0;
-        while (this.stagePending > 0 && this.stageSpawnTimer >= interval
-            && this.monsters.length < mobCap && burst < 3) {
-            this.stageSpawnTimer -= interval;
-            if (!this.spawnMonster(this.stageWaveMonsterKind(this.stageWaveIndex))) break;
-            this.stagePending--;
-            burst++;
-        }
-        if (this.stageSpawnTimer > interval) this.stageSpawnTimer = interval;
-
-        // 第 20/40/60/80 波普通怪清空后追加一只精英；第 100 波只保留关底 Boss。
-        const waveNumber = this.stageWaveIndex + 1;
-        const waveCleared = this.stagePending === 0 && this.monsters.length === 0;
-        if (this.isMainStage() && waveCleared
-            && !this.stageEliteSpawned && waveNumber < 100 && waveNumber % 20 === 0) {
-            this.stageEliteSpawned = this.spawnMonster('normal', undefined, 'elite');
-        }
-        // 技能副本：第 2、4 波清场后各追加一名精英教官，击杀后再进入下一波。
-        if (this.isSkillDungeon() && waveCleared
-            && !this.stageEliteSpawned && waveNumber < def.waves.length && waveNumber % 2 === 0) {
-            this.stageEliteSpawned = this.spawnMonster('normal', undefined, 'elite');
-            if (this.stageEliteSpawned) {
-                this.spawnFloat('精英教官出现', this.W / 2, this.H * 0.64,
-                    '#A9E2BC', 1.4, 1300);
-                // 精英试炼场：精英出现的波次刷新试炼钟
-                if (this.dungeonDef()?.key === 'skill_2') {
-                    this.dungeonSys.spawnDungeonMechanic('bell', this.stageWaveIndex);
-                    this.spawnFloat('试炼钟出现 · 点击可使精英破势',
-                        this.W / 2, this.H * 0.56, '#FFD36B', 1.2, 1500);
-                }
-            }
-        }
-
-        const last = this.stageWaveIndex === def.waves.length - 1;
-        // 技能副本必须先清完本波小怪与追加精英，再召唤守关 BOSS。
-        const bossReady = !this.isSkillDungeon()
-            || (this.stagePending === 0 && this.monsters.length === 0);
-        if (last && bossReady && !this.stageBossSpawned) {
-            this.stageBossSpawned = true;
-            if (def.bossKey) {
-                const codex = GD.BOSS_CODEX.find(x => x.key === def.bossKey);
-                if (codex) this.spawnBoss(codex.tier, codex.key);
-            } else {
-                this.spawnBoss('elite');
-            }
-            if (this.isSkillDungeon()) {
-                this.spawnFloat('守关宗师现身', this.W / 2, this.H * 0.64,
-                    '#A9E2BC', 1.6, 1600);
-            }
-            // 首领登场即视为本波结束：未使用的本波机关消失，不能囤到首领战
-            this.dungeonSys.clearWaveMechanics();
-            // 残影演武场：首领登场时刷新第二个剑冢；兽王围场：首领登场刷新一次战鼓
-            if (this.dungeonDef()?.key === 'skill_1') {
-                this.dungeonSys.spawnDungeonMechanic('swordTomb', -1);
-            } else if (this.dungeonDef()?.key === 'pet_3') {
-                this.dungeonSys.spawnDungeonMechanic('drum', -1);
-                this.spawnFloat('兽王战鼓出现 · 点击提升攻速',
-                    this.W / 2, this.H * 0.58, '#FFD36B', 1.2, 1500);
-            }
-        }
-    }
-
-    private checkStageEnd(): void {
-        const def = this.stageConfig?.def;
-        if (!def || this.ended) return;
-        if (this.isBossDungeon()) {
-            // 击杀由 BOSS 死亡回调立即通关；这里只兜底处理异常移除。
-            if (this.stageBossSpawned && this.bosses.length === 0) this.endStage(true, 'boss');
-            // BOSS 副本没有超时失败：5 分钟后进入狂暴，而不是按 durationSec 结算。
-            return;
-        }
-        const last = this.stageWaveIndex === def.waves.length - 1;
-        const waveClear = this.stagePending === 0 && this.monsters.length === 0 && this.bosses.length === 0
-            && (!last || this.stageBossSpawned);
-        if (waveClear) {
-            this.claimWaveChest(this.stageWaveIndex + 1);
-            if (last) {
-                this.endStage(true, 'clear');
-                return;
-            }
-            // 本波结束后未使用的断闸/剑冢随之消失
-            this.dungeonSys.clearWaveMechanics(this.stageWaveIndex);
-            if (this.stageIntermission <= 0) {
-                const waveNumber = this.stageWaveIndex + 1;
-                this.stageIntermission = this.isMainStage() && waveNumber % 10 === 0 ? 2000 : 1500;
-            }
-        }
-        if (this.stageElapsed >= def.durationSec) this.endStage(false, 'timeout');
-    }
-
-    private stageRemaining(): number {
-        const def = this.stageConfig?.def;
-        if (!def) return 0;
-        const last = this.stageWaveIndex === def.waves.length - 1;
-        return this.stagePending + this.monsters.length + this.bosses.length
-            + (last && !this.stageBossSpawned ? 1 : 0);
-    }
-
-    private stageTitle(): string {
-        const cfg = this.stageConfig;
-        if (!cfg) return '';
-        if (cfg.dungeon) {
-            const dungeon = cfg.def as GD.DungeonDef;
-            return `${GD.dungeonKindName(dungeon.kind).replace('副本', '')} ${dungeon.tier} 阶`;
-        }
-        return `第 ${cfg.def.id} 关`;
-    }
-
     private dungeonDef(): GD.DungeonDef | null {
         return this.stageConfig?.dungeon ? this.stageConfig.def as GD.DungeonDef : null;
     }
@@ -1518,332 +1309,6 @@ export class Battle {
     }
 
     // ===== 波次 / 刷怪 =====
-    private monsterHpForKind(kind: string, applyStageCurve = false): number {
-        const t = GD.MONSTER_TYPES[kind] || GD.MONSTER_TYPES.normal;
-        // N(S) 与玩家伤害共用；主线额外叠加关卡压制和当前波次成长。
-        const stageCurve = applyStageCurve ? this.stagePressureScale() * this.wavePressureScale() : 1;
-        const baseHp = this.diffScale() * stageCurve;
-        return kind === 'tank' ? Math.max(2, Math.ceil(baseHp * t.hp)) : Math.max(1, Math.floor(baseHp * t.hp));
-    }
-
-    // 档位血量倍率：随主线关卡压制逐步压缩。
-    // 主线血量曲线已经承担了「越往后越耐打」，档位倍率若原样叠乘，
-    // 第 100 关普通怪 4 刀时，超级 BOSS 会需要上千刀；压缩后保留精英/首领/超级的相对层级。
-    private tierHpMult(base: number): number {
-        const damp = Math.pow(this.stagePressureScale(), -0.6);
-        return 1 + (base - 1) * damp;
-    }
-
-    private chooseMonsterKind(waveIndex = Math.floor(this.surviveTime / 20)): string {
-        const roll = Math.random();
-        const fastUnlocked = !this.isMainStage()
-            || this.difficulty >= GD.MONSTER_TYPES.fast.minDiff;
-        const tankUnlocked = !this.isMainStage()
-            || this.difficulty >= GD.MONSTER_TYPES.tank.minDiff;
-        switch (waveIndex % GD.WAVE_NAMES.length) {
-            case 1: return fastUnlocked && roll < 0.65 ? 'fast' : 'normal';
-            case 2: return tankUnlocked && roll < 0.45 ? 'tank' : 'normal';
-            case 3:
-                if (fastUnlocked && roll < 0.35) return 'fast';
-                return tankUnlocked && roll < 0.6 ? 'tank' : 'normal';
-            default: return 'normal';
-        }
-    }
-
-    // 按本局累计击杀解锁档位，再按权重抽档、抽套；仅取 down 行切图
-    private pickMobSet(kind: string, forceTier?: string): { setId: string; tier: string } {
-        if (forceTier && MOB_TIER_SETS[forceTier]) {
-            const pool = MOB_TIER_SETS[forceTier];
-            return { setId: pool[Math.floor(Math.random() * pool.length)], tier: forceTier };
-        }
-        const unlocked = ['normal'];
-        if (this.runRawKills >= MOB_TIER_KILLS.elite) unlocked.push('elite');
-        if (this.runRawKills >= MOB_TIER_KILLS.boss) unlocked.push('boss');
-        if (this.runRawKills >= MOB_TIER_KILLS.super) unlocked.push('super');
-        let roll = Math.random() * unlocked.reduce((s, t) => s + MOB_TIER_WEIGHT[t], 0);
-        let tier = 'normal';
-        for (const t of unlocked) {
-            roll -= MOB_TIER_WEIGHT[t];
-            if (roll <= 0) { tier = t; break; }
-        }
-        if (tier === 'normal') {
-            const base = MOB_NORMAL_BY_KIND[kind] || 'embergrunt';
-            // 部分普通怪从完整普通池抽取，让 3 套旧图集也参与出怪；不改任何数值
-            if (Math.random() < MOB_NORMAL_EXTRA_RATE) {
-                const pool = MOB_TIER_SETS.normal;
-                return { setId: pool[Math.floor(Math.random() * pool.length)], tier };
-            }
-            return { setId: base, tier };
-        }
-        const pool = MOB_TIER_SETS[tier];
-        return { setId: pool[Math.floor(Math.random() * pool.length)], tier };
-    }
-
-    // 只做旧套名到暗黑立绘的外观映射；档位、概率、血量和速度仍由 pickMobSet 决定。
-    private pickDarkMobIndex(kind: string, tier: string, behavior: MobBehavior | null, setId: string): number {
-        if (tier === 'elite') {
-            if (setId === 'graveknight') return 4;
-            if (setId === 'rimebrute' || setId === 'molten') return 5;
-            return 6;
-        }
-        if (tier === 'boss') return 7;
-        if (tier === 'super') return setId === 'dragon' ? 8 : 9;
-        if (behavior === 'charger') return 3;
-        if (behavior === 'shooter') return 2;
-        if (behavior === 'splitter') return 0;
-        if (kind === 'fast') return 1;
-        if (kind === 'tank') return 3;
-        const variation: Record<string, number> = {
-            bogfin: 1, gargoyle: 3, embergrunt: 0, gravewretch: 0, cinderling: 2, skel: 1,
-        };
-        return variation[setId] ?? 0;
-    }
-
-    // 按难度解锁行为，并限制每种行为在普通怪中的占比不超过 25%
-    private pickMobBehavior(): MobBehavior | null {
-        const unlocked: MobBehavior[] = [];
-        for (const def of GD.MOB_BEHAVIOR_DEFS) {
-            if (this.difficulty >= def.minDiff) unlocked.push(def.key);
-        }
-        if (!unlocked.length) return null;
-        let normalCount = 0;
-        const counts: Record<MobBehavior, number> = { charger: 0, shooter: 0, splitter: 0 };
-        for (const m of this.monsters) {
-            if (m.tier !== 'normal' || m.splitChild) continue;
-            normalCount++;
-            if (m.behavior) counts[m.behavior]++;
-        }
-        const cap = Math.max(1, Math.floor(normalCount * MOB_BEHAVIOR_CAP));
-        const avail = unlocked.filter(b => counts[b] < cap);
-        if (!avail.length) return null;
-        return avail[Math.floor(Math.random() * avail.length)];
-    }
-
-    // 生存模式：怪物只从视野上缘进入，不在屏幕外提前生成
-    private spawnMonster(kind = this.chooseMonsterKind(), atY?: number, forceTier?: string, atX?: number): boolean {
-        if (this.monsters.length >= MOB_HARD_CAP) return false;
-        if (!GD.MONSTER_TYPES[kind]) kind = 'normal';
-        const type = GD.MONSTER_TYPES[kind];
-        // 视口上缘（世界坐标 H）之外生成，再一路走进画面
-        const y = atY !== undefined
-            ? atY
-            : this.H + 60 * K + Math.random() * 40 * K;
-
-        // 按击杀档位选一套行走图；仅有行走帧，初始取朝下第 0 帧
-        const art = this.pickMobSet(kind, forceTier);
-        // 行为只分配给普通档普通怪；精英/大BOSS/超级BOSS 保持原样
-        const behavior = (kind === 'normal' && art.tier === 'normal') ? this.pickMobBehavior() : null;
-        const size = 96 * 0.78 * K * type.scale * (behavior ? MOB_BEHAVIOR_SCALE[behavior] : 1);
-        // 出生点直接钳在通道内，从最外侧出生也碰不到边框
-        const x = atX !== undefined
-            ? this.clampToLane(atX, size)
-            : this.clampToLane(Math.random() * this.W, size);
-        const frames = this.mobFrames[art.setId] || [];
-        // 血量按档位几何倍率放大；移速沿用怪种基础值，不随档位放大
-        const hp = Math.max(1, Math.ceil(this.monsterHpForKind(kind, true) * this.tierHpMult(MOB_TIER_HP[art.tier] || 1)));
-        const artSize = size * MOB_ART_SCALE * MOB_TIER_SCALE[art.tier];
-        const darkIndex = this.pickDarkMobIndex(kind, art.tier, behavior, art.setId);
-        const darkFrame = DARK_MOB_ART_ENABLED ? (this.darkFrames[darkIndex] || null) : null;
-        const frame = darkFrame || frames[0] || this.gruntFrames[8] || null;
-        const oldW = artSize;
-        const oldH = artSize;
-        const artHeight = darkFrame
-            ? DARK_MOB_HEIGHT[art.tier] * K * type.scale * (behavior ? MOB_BEHAVIOR_SCALE[behavior] : 1)
-            : artSize;
-        const artWidth = darkFrame ? artHeight * darkFrame.rect.width / darkFrame.rect.height : oldW;
-        const footDrop = darkFrame ? 0 : (0.5 - MOB_FOOT_ANCHOR) * artSize;
-        const spriteY = darkFrame ? artHeight / 2 : artSize * MOB_FOOT_ANCHOR;
-        // 优先复用死亡动画结束回收的节点，避免每次刷怪都新建 Node
-        const pooled = this.mobNodePool.pop();
-        let node: Node;
-        let sp: Sprite;
-        if (pooled) {
-            node = pooled.node;
-            sp = pooled.sprite;
-            node.active = true;
-            node.setScale(1, 1, 1);
-            node.angle = 0;
-            setOpacity(node, 255);
-            sp.spriteFrame = frame;
-            sp.color = hex('#FFFFFF', 255);
-            sp.node.angle = 0;
-            sp.node.setScale(1, 1, 1);
-            sp.node.setPosition(0, spriteY, 0);
-            const ut = sp.node.getComponent(UITransform);
-            if (ut) ut.setContentSize(artWidth, artHeight);
-        } else {
-            node = mkNode(this.monsterLayer, 'M');
-            sp = mkSprite(node, frame, 0, spriteY, artWidth, artHeight);
-        }
-        // 行为区分：只换色调，不改素材；冲撞兵略大、射手略小
-        if (behavior) sp.color = hex(MOB_BEHAVIOR_TINT[behavior]);
-        // 图集缺图/加载失败：几何占位，仍跟随刷怪体型与受击表现
-        if (frame) this.clearPlaceholderBody(sp.node);
-        else this.drawPlaceholderBody(sp.node, artSize, artSize, art.tier);
-        const m: Monster = {
-            node, sprite: sp, frames: darkFrame ? [darkFrame] : frames, x, y, kind, tier: art.tier, hp, maxHp: hp,
-            speed: (0.75 + Math.random() * 0.65) * type.speed,
-            bob: Math.random() * Math.PI * 2, frameIdx: -1, size, artSize, hitUntil: 0,
-            artHeight, footDrop, staticArt: !!darkFrame, artIndex: darkIndex,
-            walkPhase: Math.random(),
-            slowUntil: 0, frostAt: 0, ultSlowUntil: 0, ultSlowRatio: 0,
-            behavior, state: 'walk', stateUntil: 0, fireAt: 0, biteAt: 0, splitChild: false,
-            spawning: true, spawnAt: this.clock, spawnGuard: this.spawnGuardFor(art.tier),
-            stunUntil: 0, vulnUntil: 0,
-        };
-        this.monsters.push(m);
-        // 出生位置同样夹在栅栏线上方、顶部出生缓冲之内
-        const sy = Math.max(this.fenceStopY(footDrop), Math.min(this.ceilingY(), y));
-        node.setPosition(x, sy, 0);
-        // 入场淡入起点；进入可视区且满保护时长后恢复 255
-        setOpacity(node, SPAWN_ALPHA_MIN);
-        return true;
-    }
-
-    private spawnBoss(tier: BossTier = 'elite', bossKey?: string): Boss | null {
-        const d = Math.max(1, this.difficulty);
-        const fixedCodex = bossKey ? GD.BOSS_CODEX.find(x => x.key === bossKey) : undefined;
-        if (fixedCodex) tier = fixedCodex.tier;
-        // 首领选型只读 minDiff：难度达到后才进入池子，tier 只决定外观与强度；关卡可指定图鉴 BOSS
-        const superType = GD.ELITE_TYPES[GD.ELITE_TYPES.length - 1];
-        const eligible = GD.ELITE_TYPES.filter(t => t.minDiff <= d);
-        let type = fixedCodex
-            ? (GD.ELITE_TYPES.find(t => t.key === fixedCodex.eliteKey) || superType)
-            : tier === 'super'
-                ? superType
-                : (eligible.length ? eligible[Math.floor(Math.random() * eligible.length)] : GD.ELITE_TYPES[0]);
-        let scale = 1;
-        let hpMult = 8;
-        let prefix = '精英';
-        let labelColor = '#FFC857';
-        let barW = 40 * K;
-        let barH = 5 * K;
-        let fontSize = 12;
-        if (tier === 'big') {
-            scale = 1.22; hpMult = 32; prefix = '大BOSS'; labelColor = '#FF8A3D';
-            barW = 56 * K; barH = 7 * K; fontSize = 13;
-        } else if (tier === 'super') {
-            type = superType;
-            scale = 1.5; hpMult = 120; prefix = '超级BOSS'; labelColor = '#FF3B2F';
-            barW = 76 * K; barH = 9 * K; fontSize = 15;
-        }
-
-        // 三种首领都在屏幕上方视野之外生成，再走进画面
-        const y = this.H + (120 + (tier === 'super' ? 80 : tier === 'big' ? 40 : 0)) * K;
-
-        // 血量：以小怪血量为基数做几何倍增；第 100 关关底 Boss 额外 3 倍血量。
-        // 与小怪同口径补齐关卡压制与波次压力，避免关底 BOSS 反而比同期小怪软。
-        const finalBossHpMult = this.isMainStage() && d === 100 ? 3 : 1;
-        const hp = Math.ceil(this.monsterHpForKind('normal') * this.tierHpMult(hpMult)
-            * this.stagePressureScale() * this.wavePressureScale() * finalBossHpMult);
-        const node = mkNode(this.bossLayer, 'Boss');
-        // 原版精英 260 宽 × 260*320/338 高（390px 画布）
-        const dw = 260 * K * scale;
-        const dh = dw * 320 / 338;
-        const codexForKey = fixedCodex || GD.BOSS_CODEX.find(x => x.tier === tier && x.eliteKey === type.key);
-        let darkIndex = codexForKey ? GD.BOSS_DARK_ART[codexForKey.key] : undefined;
-        if (tier === 'super' && !fixedCodex && d >= 200) darkIndex = 9;
-        const darkFrame = DARK_MOB_ART_ENABLED && darkIndex !== undefined
-            ? (this.darkFrames[darkIndex] || null)
-            : null;
-        // 保持原 BOSS 的体量级别，再按每张立绘的实际宽高比展开；不改逻辑碰撞 size。
-        const artHeight = darkFrame ? dh * 1.06 : dh;
-        const artWidth = darkFrame ? artHeight * darkFrame.rect.width / darkFrame.rect.height : dw;
-        const footDrop = darkFrame ? 0 : dw * 0.238;
-        const spriteY = darkFrame ? artHeight / 2 : dw * 0.2;
-        const x = this.clampToLane(Math.random() * this.W, dw);
-        const shadow = mkNode(node, 'Shadow', 0, darkFrame ? -4 * K : -58 * K * scale, 96 * scale, 20 * scale);
-        const sg = shadow.addComponent(Graphics);
-        sg.fillColor = hex('#000000', 115);
-        sg.ellipse(0, 0, 52 * K * scale, 11 * K * scale);
-        sg.fill();
-
-        // 超级 BOSS 独立表现：身后红金双环光晕
-        if (tier === 'super') {
-            const aura = mkNode(node, 'Aura', 0, artHeight * 0.46, dw * 1.8, dw * 1.8);
-            const ag = aura.addComponent(Graphics);
-            ag.strokeColor = hex('#FF3B2F', 95);
-            ag.lineWidth = 7 * K;
-            ag.circle(0, 0, dw * 0.52);
-            ag.stroke();
-            ag.strokeColor = hex('#FFC857', 70);
-            ag.lineWidth = 2.5 * K;
-            ag.circle(0, 0, dw * 0.62);
-            ag.stroke();
-        }
-
-        // 暗黑立绘开关关闭时保留原首领/小怪图集；当前原版精英帧缺失则走 BOSS_TEMP_ART。
-        let frames = darkFrame ? [darkFrame] : (this.eliteFrames[type.key] || []);
-        let tempArt = false;
-        const codex = codexForKey;
-        if (!darkFrame && !frames.length && codex) {
-            const mob = GD.BOSS_TEMP_ART[codex.key];
-            let all = mob ? (this.mobFrames[mob] || []) : [];
-            if (mob && !all.length) all = sliceAtlas(this.sf(`atlas/mob_${mob}`), 3, 4);
-            const fallback = all.slice(0, 3);
-            if (fallback.length) {
-                // 补足 5 帧待机循环，贴合原首领动画节奏；前三帧同时用于死亡动画
-                frames = [
-                    fallback[0], fallback[1] || fallback[0], fallback[2] || fallback[1] || fallback[0],
-                    fallback[0], fallback[1] || fallback[0],
-                ];
-                tempArt = true;
-            }
-        }
-        const sp = mkSprite(node, frames[0] || null, 0, spriteY, artWidth, artHeight);
-        // 临时头像按档位轻微染色：精英保持原色，大 BOSS 轻橙，超级 BOSS 轻红
-        if (tempArt) sp.color = hex(BOSS_TEMP_TINT[tier] || '#FFFFFF');
-        // 连临时头像都没有时才用几何身体兜底
-        if (!frames.length) this.drawPlaceholderBody(sp.node, dw, dh, tier);
-
-        // 血条：尺寸随级别放大，位置贴近头顶上方；不越过战斗区顶部
-        const barY = this.dungeonSys.bossBarOffset(dw, artHeight, !!darkFrame);
-        const bar = mkNode(this.barLayer, 'BBar', x, Math.min(y + barY, this.bossBarCapY()), barW + 16 * K, barH + 16 * K);
-        mkRect(bar, '#060608', 0, 0, barW + 16 * K, barH + 16 * K, 199);
-        mkRect(bar, '#333333', 0, 0, barW, barH, 255);
-        const barFill = mkNode(bar, 'Fill', 0, 0, barW, barH).addComponent(Graphics);
-        const border = mkNode(bar, 'Border').addComponent(Graphics);
-        border.strokeColor = hex(labelColor);
-        border.lineWidth = (tier === 'super' ? 2 : 1) * K;
-        border.rect(-barW / 2, -barH / 2, barW, barH);
-        border.stroke();
-        const bossName = codex ? codex.name : type.name;
-        const barLabel = mkLabel(bar, `${prefix} · ${bossName}`, Math.round(fontSize * K),
-            labelColor, 0, 12 * K, 320, 28 * K, { bold: true });
-
-        const b: Boss = {
-            node, sprite: sp, frames, frameIdx: -1, x, y, hp, maxHp: hp,
-            speed: tier === 'super' ? 0.34 : 0.45,
-            color: type.color, elite: type.key, bob: Math.random() * Math.PI * 2,
-            tier, name: bossName, size: dw, tempArt,
-            artHeight, footDrop, staticArt: !!darkFrame, artIndex: darkIndex ?? -1,
-            walkPhase: Math.random(),
-            milestone: tier === 'super' ? Math.max(100, Math.ceil(d / 100) * 100) : 0,
-            minDiff: codex ? codex.minDiff : type.minDiff,
-            bar, barFill, barLabel, barW, barH,
-            slowUntil: 0, frostAt: 0, ultSlowUntil: 0, ultSlowRatio: 0, biteAt: 0,
-            spawning: true, spawnAt: this.clock, spawnGuard: SPAWN_GUARD_ELITE_MS,
-            phases: new Set<string>(), vulnUntil: 0,
-        };
-        this.bosses.push(b);
-        // 非 BOSS 类副本（宠物/技能）只有一只守关首领，记下来供阶段机制读取
-        if (this.dungeonDef() && !this.isBossDungeon()) this.dungeonBoss = b;
-        this.dungeonSys.redrawBossBar(b);
-        node.setPosition(x, Math.min(this.ceilingY(), y), 0);
-        // 首领入场淡入；非普通档统一 800ms 保护
-        setOpacity(node, SPAWN_ALPHA_MIN);
-        // BOSS 出现提示只展示名称，不展示后台难度编号。
-        this.spawnFloat(`${prefix} ${bossName} 出现`, x, Math.min(this.ceilingY(), y) - dw * 0.5,
-            labelColor, 1.4, 1500);
-        this.shake = Math.max(this.shake, tier === 'super' ? 2.2 : tier === 'big' ? 1.6 : 1.1);
-        return b;
-    }
-
-    // BOSS 副本：只有一只超级 BOSS，开场停在上方；5 分钟后才开始追踪。
-
-    // ===== 战斗 =====
-    // 可攻击标准线：怪物原点（脚底）移动到线以下、且横向进入屏内后，才可被锁定/命中。
-    // 线上方仍可入场和移动，但保持不可选中、免伤与入场保护。
     private isMonsterVisible(m: Monster): boolean {
         const halfW = m.size * 0.5;
         return m.y <= this.entryCeilingY()
@@ -1857,34 +1322,6 @@ export class Battle {
     }
 
     // 入场时长：普通怪 500ms，精英/大 BOSS/超级 BOSS 800ms
-    private spawnGuardFor(tier: string): number {
-        return tier === 'normal' ? SPAWN_GUARD_MOB_MS : SPAWN_GUARD_ELITE_MS;
-    }
-
-    // 入场保护：淡入并保持免疫；满时长且进入可视区后立刻解除，返回 true 表示仍在入场
-    private updateSpawnEntry(m: Monster): boolean {
-        if (!m.spawning) return false;
-        const elapsed = this.clock - m.spawnAt;
-        const p = Math.min(1, elapsed / Math.max(1, m.spawnGuard));
-        setOpacity(m.node, Math.round(SPAWN_ALPHA_MIN + (255 - SPAWN_ALPHA_MIN) * p));
-        if (elapsed < m.spawnGuard || m.y > this.ceilingY()) return true;
-        m.spawning = false;
-        setOpacity(m.node, 255);
-        return false;
-    }
-
-    private updateBossEntry(b: Boss): boolean {
-        if (!b.spawning) return false;
-        const elapsed = this.clock - b.spawnAt;
-        const p = Math.min(1, elapsed / Math.max(1, b.spawnGuard));
-        setOpacity(b.node, Math.round(SPAWN_ALPHA_MIN + (255 - SPAWN_ALPHA_MIN) * p));
-        if (elapsed < b.spawnGuard || b.y > this.ceilingY()) return true;
-        b.spawning = false;
-        setOpacity(b.node, 255);
-        return false;
-    }
-
-    // 场上是否有已进入可视区域的目标（没有就不放技能）
     private hasVisibleTarget(): boolean {
         for (const m of this.monsters) if (!m.spawning && this.isMonsterVisible(m)) return true;
         for (const b of this.bosses) if (!b.spawning && this.isBossVisible(b)) return true;
@@ -2933,7 +2370,7 @@ export class Battle {
         for (let i = this.monsters.length - 1; i >= 0; i--) {
             const m = this.monsters[i];
             // 入场保护：淡入 + 免疫；结束后才允许起手/开火/啃咬
-            const entering = this.updateSpawnEntry(m);
+            const entering = this.dirSys.updateSpawnEntry(m);
             // 断闸停顿：机关命中后 1 秒内不移动、不攻击
             const stunned = this.clock < m.stunUntil;
             const moveScale = this.shotSys.mobMoveScale(m) * (stunned ? 0 : 1);
@@ -3031,7 +2468,7 @@ export class Battle {
         this.shotSys.updateProjectiles(dtMs);
         for (const b of this.bosses) {
             // 首领同样有入场保护；入场中不进入啃咬节奏
-            const entering = this.updateBossEntry(b);
+            const entering = this.dirSys.updateBossEntry(b);
             if (this.isBossDungeon() && b === this.dungeonBoss) {
                 if (this.updateDungeonBoss(b, entering, dtMs)) return;
                 continue;
