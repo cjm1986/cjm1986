@@ -429,6 +429,10 @@ export const STAGE_WAVES_PER_STAGE = 60;
 export const STAGE_ELITE_WAVE_STEP = 12;
 /** 局内通关宝箱节奏：60 波内每 8 波一个（8/16/24/32/40/48/56），一关 7 个 */
 export const WAVE_CHEST_STEP = 8;
+/** 每波固定追加一只小BOSS（mini 档：3 倍血 / 1.5 倍攻）；关底 BOSS 波也照加 */
+export const STAGE_MINI_BOSS_PER_WAVE = true;
+/** 主线全局难度上调系数：只作用于关卡压制曲线（1 = 原值，1.12 = 血量整体 +12%） */
+export const STAGE_DIFFICULTY_BOOST = 1.12;
 /** 每 10 关一个关底 BOSS，按进度线性取；100 关正好用完 10 个 */
 const STAGE_BOSSES = [
     'elite_oathburn', 'elite_gapblade', 'elite_stormtongue', 'elite_bloodbind',

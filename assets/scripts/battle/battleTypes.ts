@@ -352,32 +352,36 @@ export const MOB_FOOT_ANCHOR = 0.46875;
 // 其余首领图集文件保留（图鉴临时头像/后续首领形象用），但不再参与普通出怪
 export const MOB_TIER_SETS: Record<string, string[]> = {
     normal: ['bogfin', 'gargoyle', 'embergrunt', 'gravewretch', 'cinderling', 'skel'],
+    // 小BOSS：借用精英图集，体型/血量介于普通与精英之间，每波固定派一只当小队长
+    mini: ['cinderwarlord', 'graveknight', 'molten', 'duskfang', 'rimebrute'],
     elite: ['cinderwarlord', 'graveknight', 'molten', 'duskfang', 'rimebrute'],
     boss: ['golem'],
     super: ['dragon'],
 };
-export const MOB_TIER_KILLS: Record<string, number> = { normal: 0, elite: 1000, boss: 2000, super: 3000 };
+export const MOB_TIER_KILLS: Record<string, number> = { normal: 0, mini: 0, elite: 1000, boss: 2000, super: 3000 };
 // 普通档按怪种固定外观，保持体型与速度的观感一致；其余普通图集按比例混入
 export const MOB_NORMAL_BY_KIND: Record<string, string> = { normal: 'embergrunt', fast: 'bogfin', tank: 'gargoyle' };
 // 普通档接入全部 6 套小怪图：35% 概率从整个普通池抽取，其余保持按怪种固定外观
 export const MOB_NORMAL_EXTRA_RATE = 0.35;
 // 档位权重：解锁后按权重抽取，保证普通档仍是主力
-export const MOB_TIER_WEIGHT: Record<string, number> = { normal: 6, elite: 3, boss: 2, super: 1 };
+export const MOB_TIER_WEIGHT: Record<string, number> = { normal: 6, mini: 0, elite: 3, boss: 2, super: 1 };
 // 档位体型倍率（只改切图尺寸，不改血量/速度逻辑）
-export const MOB_TIER_SCALE: Record<string, number> = { normal: 1, elite: 1.15, boss: 1.28, super: 1.42 };
+export const MOB_TIER_SCALE: Record<string, number> = { normal: 1, mini: 1.08, elite: 1.15, boss: 1.28, super: 1.42 };
 // 怪物外观开关：false 时优先播放 mob_* 行走帧；true 时恢复暗黑单帧立绘。
 // 只影响表现，不影响刷新、属性、行为、碰撞与存档。
 export const DARK_MOB_ART_ENABLED = false;
 // 暗黑立绘的视觉高度：保持原档位的压迫感，但不把 2:3 竖图压进旧方形格。
-export const DARK_MOB_HEIGHT: Record<string, number> = { normal: 82, elite: 112, boss: 145, super: 178 };
+export const DARK_MOB_HEIGHT: Record<string, number> = { normal: 82, mini: 100, elite: 112, boss: 145, super: 178 };
 // 档位数值成长：与首领 8/32/120 的血量几何倍率对齐，普通怪走基础曲线
-export const MOB_TIER_HP: Record<string, number> = { normal: 1, elite: 8, boss: 32, super: 120 };
+// 小BOSS = 3 倍血（普通 1 / 精英 8 之间下沉一档，保证每波都能快速打掉）
+export const MOB_TIER_HP: Record<string, number> = { normal: 1, mini: 3, elite: 8, boss: 32, super: 120 };
 // 攻击按 2 倍几何递增；移速不参与档位放大
-export const MOB_TIER_ATK: Record<string, number> = { normal: 1, elite: 2, boss: 4, super: 8 };
+export const MOB_TIER_ATK: Record<string, number> = { normal: 1, mini: 1.5, elite: 2, boss: 4, super: 8 };
 
 // 图集缺图占位配色：BOSS/精英重画期间用几何身体兜底，按档位换色
 export const PLACEHOLDER_BODY: Record<string, { body: string; line: string; eye: string }> = {
     normal: { body: '#333940', line: '#7A8792', eye: '#FFB347' },
+    mini: { body: '#3A3128', line: '#D7B454', eye: '#FFD36B' },
     elite: { body: '#3B3122', line: '#C9A227', eye: '#FFD36B' },
     boss: { body: '#3A2418', line: '#FF8A3D', eye: '#FFE0A3' },
     big: { body: '#3A2418', line: '#FF8A3D', eye: '#FFE0A3' },

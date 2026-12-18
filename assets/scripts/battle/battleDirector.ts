@@ -77,7 +77,8 @@ export class BattleDirector {
     stagePressureScale(): number {
         if (!this.isMainStage()) return 1;
         const s = Math.max(1, Math.min(100, Math.floor(this.host.difficulty)));
-        return Math.pow(1.55, (s - 1) / 10);
+        // STAGE_DIFFICULTY_BOOST 是主线整体难度旋钮：调它等于调所有小怪/首领的血量曲线
+        return Math.pow(1.55, (s - 1) / 10) * GD.STAGE_DIFFICULTY_BOOST;
     }
 
     // 同一关内随波次小幅提高血量；关底 BOSS 与小怪同口径（见 spawnBoss）。
@@ -133,6 +134,10 @@ export class BattleDirector {
         this.host.stageSpawnTimer = this.stageSpawnInterval();
         this.host.stageBossSpawned = false;
         this.host.stageEliteSpawned = false;
+        // 每波固定派一只小BOSS当小队长：与本波小怪一起进场，3 倍血 / 1.5 倍攻，打掉才推进
+        if (GD.STAGE_MINI_BOSS_PER_WAVE && this.isMainStage()) {
+            this.spawnMonster('normal', undefined, 'mini');
+        }
         // 波次专属机关不跨波保留
         this.host.dungeonSys.clearWaveMechanics();
         const dungeon = this.host.dungeonDef();
@@ -360,6 +365,10 @@ export class BattleDirector {
 
     // 只做旧套名到暗黑立绘的外观映射；档位、概率、血量和速度仍由 pickMobSet 决定。
     pickDarkMobIndex(kind: string, tier: string, behavior: MobBehavior | null, setId: string): number {
+        if (tier === 'mini') {
+            // 小BOSS 沿用精英立绘，色调上不做额外区分
+            return 6;
+        }
         if (tier === 'elite') {
             if (setId === 'graveknight') return 4;
             if (setId === 'rimebrute' || setId === 'molten') return 5;
@@ -419,7 +428,9 @@ export class BattleDirector {
             : this.host.clampToLane(Math.random() * this.host.W, size);
         const frames = this.host.mobFrames[art.setId] || [];
         // 血量按档位几何倍率放大；移速沿用怪种基础值，不随档位放大
-        const hp = Math.max(1, Math.ceil(this.monsterHpForKind(kind, true) * this.tierHpMult(MOB_TIER_HP[art.tier] || 1)));
+        // 小BOSS 走固定 3 倍，不吃 tierHpMult 的后期压缩，保证每一关都能明显感觉它在挡路
+        const tierMult = art.tier === 'mini' ? MOB_TIER_HP.mini : this.tierHpMult(MOB_TIER_HP[art.tier] || 1);
+        const hp = Math.max(1, Math.ceil(this.monsterHpForKind(kind, true) * tierMult));
         const artSize = size * MOB_ART_SCALE * MOB_TIER_SCALE[art.tier];
         const darkIndex = this.pickDarkMobIndex(kind, art.tier, behavior, art.setId);
         const darkFrame = DARK_MOB_ART_ENABLED ? (this.host.darkFrames[darkIndex] || null) : null;
