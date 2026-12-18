@@ -157,8 +157,54 @@ export class GameRoot extends Component {
     private lbCache: Record<string, LBData> = {};
     private lbLoading = false;
     private lbReqId = 0;
+    // 运行期异常横幅：预览环境看不到控制台时，把第一条错误钉在屏幕顶部
+    private errorBanner: Node | null = null;
+
+    private installErrorGuard(): void {
+        const g = globalThis as unknown as {
+            __shardErrorGuard?: boolean;
+            addEventListener?: (type: string, cb: (ev: unknown) => void) => void;
+        };
+        if (g.__shardErrorGuard) return;
+        g.__shardErrorGuard = true;
+        const report = (msg: string): void => {
+            try { localStorage.setItem('__lastError', msg); } catch { /* 忽略存储异常 */ }
+            this.showErrorBanner(msg);
+        };
+        g.addEventListener?.('error', (ev) => {
+            const e = ev as { message?: string; error?: Error } | null;
+            report(String(e?.message || e?.error?.stack || e?.error || 'unknown error'));
+        });
+        g.addEventListener?.('unhandledrejection', (ev) => {
+            const e = ev as { reason?: unknown } | null;
+            report(`Promise: ${String(e?.reason)}`);
+        });
+    }
+
+    private showErrorBanner(msg: string): void {
+        const root = this.root;
+        if (!root || !root.isValid) return;
+        if (this.errorBanner && this.errorBanner.isValid) this.errorBanner.destroy();
+        const W = this.W;
+        const panelW = W - 40;
+        const node = mkNode(root, 'ErrorBanner', 0, this.H / 2 - 150, panelW, 220);
+        const g = node.addComponent(Graphics);
+        g.fillColor = uiHex('#1A0505', 235);
+        g.roundRect(-panelW / 2, -110, panelW, 220, 10);
+        g.fill();
+        g.strokeColor = uiHex('#FF3B2F', 220);
+        g.lineWidth = 2;
+        g.roundRect(-panelW / 2, -110, panelW, 220, 10);
+        g.stroke();
+        mkLabel(node, '运行错误 · 点击关闭', 18, '#FF6B5A', 0, 80, panelW - 40, 30, { bold: true });
+        mkLabel(node, msg.slice(0, 320), 14, '#FFD9D2', 0, -8, panelW - 40, 160, { wrap: true });
+        node.addComponent(BlockInputEvents);
+        tap(node, () => { if (node.isValid) node.destroy(); });
+        this.errorBanner = node;
+    }
 
     onLoad(): void {
+        this.installErrorGuard();
         this.resultSys = new BattleResultScreen(this as unknown as BattleResultHost);
         this.menuSys = new MenuScreen(this as unknown as MenuScreenHost);
         this.shopSys = new ShopScreen(this as unknown as ShopScreenHost);
@@ -240,6 +286,7 @@ export class GameRoot extends Component {
             'bg/settings_study': 'tex/bg/settings_study',
             'bg/mail_courier': 'tex/bg/mail_courier',
             'bg/main_blood': 'tex/bg/main_bg_bloodbind',
+            'hero/main': 'tex/hero/hero_main',
             'bg/battle': 'tex/bg/main_battle_bg',
             'bg/battle_cold': 'tex/bg/main_battle_bg_cold',
             'bg/battle_toxic': 'tex/bg/main_battle_bg_toxic',

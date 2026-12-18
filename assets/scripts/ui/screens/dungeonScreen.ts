@@ -403,6 +403,8 @@ export class DungeonScreen {
 
     // ===== 出征准备：仅保留每 8 波宝箱与体力开战 =====
     showSortie(stageId: number): void {
+        // 兜底：上一次进入流程若因异常中断，别让按钮永久静默失效
+        this.host.stageStarting = false;
         const requested = Math.max(1, Math.min(GD.STAGE_DEFS.length, stageId));
         const selected = isStageUnlocked(requested) ? requested : this.highestUnlockedStage();
         const progress = getStageProgress(selected);
@@ -448,7 +450,9 @@ export class DungeonScreen {
             this.startStage(selected);
         }, {
             width: 420, height: 74, fontSize: 27,
-            variant: pending ? 'danger' : 'primary', enabled: pending ? true : unlocked,
+            variant: pending ? 'danger' : unlocked ? 'primary' : 'secondary',
+            // 未解锁也保持可点，点了明确提示，避免“按了没反应”
+            enabled: true,
         });
         mkLabel(ov, `当前体力 ${GD.formatNum(save.stamina)} / ${STAMINA_MAX} · 体力不足时无法出征`,
             17, UI.muted, 0, actionY - 54, W - 80, 28, { wrap: false });
@@ -457,7 +461,11 @@ export class DungeonScreen {
     }
 
     startStage(id: number): void {
-        if (this.host.stageStarting) return;
+        if (this.host.stageStarting) {
+            // 不静默返回：按钮点不动时要能看见原因
+            this.host.toast('正在进入战斗，请稍候');
+            return;
+        }
         this.host.stageStarting = true;
         let attemptId = '';
         let charged = false;
