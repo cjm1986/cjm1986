@@ -410,14 +410,13 @@ export const BOSS_CODEX: BossCodexDef[] = [
     { key: 'super_lastember', name: '无光终焉', tier: 'super', eliteKey: 'ashcrown', intro: '焦土终局，每 100 难度收尾的终极灾祸', minDiff: 100 },
 ];
 
-// ===== 关卡模式：10 章 × 10 关，共 100 个固定难度 =====
+// ===== 关卡模式：100 关连续难度（无章节），每关 60 波 =====
 export interface StageDef {
     id: number;
-    chapter: number;
-    stageInChapter: number;
     difficulty: number;
+    /** 单关时间预算（秒）：超出即判超时 */
     durationSec: number;
-    /** 每波小怪数量；普通关最后一波另加 1 精英，章末关另加指定 BOSS */
+    /** 每波小怪数量；第 12/24/36/48 波清场后各加一只精英，末波加关底 BOSS */
     waves: number[];
     firstGold: number;
     repeatGold: number;
@@ -425,10 +424,11 @@ export interface StageDef {
     bossKey?: string;
 }
 
-const STAGE_CHAPTER_DURATION = [90, 120, 150, 165, 180, 195, 210, 225, 240, 255];
-const STAGE_CHAPTER_WAVES = [5, 6, 7, 7, 8, 8, 9, 9, 10, 10];
-const STAGE_WAVES_PER_STAGE = 100;
-const STAGE_CHAPTER_BOSS = [
+export const STAGE_WAVES_PER_STAGE = 60;
+/** 精英波锚点：60 波内每 12 波来一只精英（12/24/36/48），末波留给 BOSS */
+export const STAGE_ELITE_WAVE_STEP = 12;
+/** 每 10 关一个关底 BOSS，按进度线性取；100 关正好用完 10 个 */
+const STAGE_BOSSES = [
     'elite_oathburn', 'elite_gapblade', 'elite_stormtongue', 'elite_bloodbind',
     'big_ridgebreak', 'big_rimebite', 'big_abysswake', 'big_marrowrot',
     'big_crimsonfall', 'super_lastember',
@@ -438,39 +438,35 @@ function stageRound50(n: number): number {
     return Math.max(0, Math.round(n / 50) * 50);
 }
 
-// 保留每关 100 波；普通怪每波 3–8 只，随关卡与波次缓慢增长。
+// 普通怪每波 3–8 只，随关卡与波次缓慢增长（60 波口径）。
 export function stageWaveMobCount(stageId: number, waveIndex: number): number {
     const s = Math.max(1, Math.min(100, Math.floor(stageId)));
-    const w = Math.max(0, Math.min(99, Math.floor(waveIndex)));
+    const w = Math.max(0, Math.min(STAGE_WAVES_PER_STAGE - 1, Math.floor(waveIndex)));
     return Math.max(3, Math.min(8, Math.round(
-        3 + 2.5 * (s - 1) / 99 + 2.5 * w / 99,
+        3 + 2.5 * (s - 1) / 99 + 2.5 * w / (STAGE_WAVES_PER_STAGE - 1),
     )));
 }
 
 export const STAGE_DEFS: StageDef[] = Array.from({ length: 100 }, (_, i) => {
     const id = i + 1;
-    const chapter = Math.floor(i / 10) + 1;
-    const stageInChapter = i % 10 + 1;
-    const rewardDurationSec = STAGE_CHAPTER_DURATION[chapter - 1];
-    const waveCount = STAGE_CHAPTER_WAVES[chapter - 1];
-    // 沿用原先每波的时间预算；奖励基数仍使用原时长，避免增加波数导致奖励膨胀。
-    const durationSec = Math.ceil(rewardDurationSec * STAGE_WAVES_PER_STAGE / waveCount);
-    // 重复通关军资 = 6 分钟局内产出 × 65% 的口径反推：与 AccountGrowth 的每秒军资同量级，
-    // 保证「打关 > 局内挂机」，同时首通/重复通关仍有明确收益。
-    const base = 480 * rewardDurationSec / 60 * (1 + 0.3 * (chapter - 1));
-    const repeatGold = stageRound50(base * (1 + (chapter - 1) / 6));
+    const t = (id - 1) / 99;
+    // 时间预算：每波 30s 起、随关卡涨到 42.5s，60 波合计 1800–2550s，
+    // 与旧 10 章表的时长区间完全一致，超时判定与挂机折算口径不变。
+    const durationSec = Math.ceil((30 + 12.5 * t) * STAGE_WAVES_PER_STAGE);
+    // 军资：首关 700、末关 18870，与旧表两端对齐；中间用二次曲线插值，
+    // 去掉章界跳变但不改变各阶段的经济量级（第 50 关约 5300，和旧第 5 章持平）。
+    const repeatGold = stageRound50(700 + 18170 * t * t);
+    const bossIndex = Math.min(STAGE_BOSSES.length - 1, Math.floor((id - 1) / 10));
     return {
         id,
-        chapter,
-        stageInChapter,
         difficulty: id,
         durationSec,
         waves: Array.from({ length: STAGE_WAVES_PER_STAGE }, (_, w) =>
             stageWaveMobCount(id, w)),
         firstGold: repeatGold * 2,
         repeatGold,
-        firstAchv: chapter <= 3 ? [10, 15, 25][chapter - 1] : 25 + 5 * (chapter - 3),
-        bossKey: stageInChapter === 10 ? STAGE_CHAPTER_BOSS[chapter - 1] : undefined,
+        firstAchv: Math.round(10 + 50 * t),
+        bossKey: id % 10 === 0 ? STAGE_BOSSES[bossIndex] : undefined,
     };
 });
 

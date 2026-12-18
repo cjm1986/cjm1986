@@ -111,7 +111,8 @@ export class BattleDirector {
         else if (s <= 60) interval = 400 - (s - 30) * 60 / 30;
         else if (s <= 90) interval = 340 - (s - 60) * 60 / 30;
         else interval = 280 - (s - 90) * 40 / 10;
-        if (this.host.stageWaveIndex >= 80) interval *= 0.9;
+        // 60 波的后段（第 49 波起）再压一档刷新间隔
+        if (this.host.stageWaveIndex >= GD.STAGE_WAVES_PER_STAGE * 0.8) interval *= 0.9;
         return Math.max(160, Math.round(interval));
     }
 
@@ -197,11 +198,12 @@ export class BattleDirector {
         }
         if (this.host.stageSpawnTimer > interval) this.host.stageSpawnTimer = interval;
 
-        // 第 20/40/60/80 波普通怪清空后追加一只精英；第 100 波只保留关底 Boss。
+        // 每关 60 波：第 12/24/36/48 波清空后各追加一只精英；末波（第 60 波）只留关底 BOSS。
         const waveNumber = this.host.stageWaveIndex + 1;
         const waveCleared = this.host.stagePending === 0 && this.host.monsters.length === 0;
         if (this.isMainStage() && waveCleared
-            && !this.host.stageEliteSpawned && waveNumber < 100 && waveNumber % 20 === 0) {
+            && !this.host.stageEliteSpawned && waveNumber < def.waves.length
+            && waveNumber % GD.STAGE_ELITE_WAVE_STEP === 0) {
             this.host.stageEliteSpawned = this.spawnMonster('normal', undefined, 'elite');
         }
         // 技能副本：第 2、4 波清场后各追加一名精英教官，击杀后再进入下一波。
