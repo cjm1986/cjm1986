@@ -2,7 +2,8 @@
 // 主菜单与结算页共用；非微信环境静默跳过，不抛错、不影响本地预览。
 
 export interface SharePayload {
-    title: string;
+    /** 标题；留空时回落到默认文案 */
+    title?: string;
     /** 分享图：建议使用 5:4 的本地资源路径或网络图；留空则由微信截图 */
     imageUrl?: string;
     query?: string;
