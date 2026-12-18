@@ -424,3 +424,6 @@ export const RAGE_ICON_TRIM: Record<string, [number, number, number, number]> = 
     bloodbind: [60, 55, 347, 330],
     ashcrown: [25, 26, 421, 396],
 };
+
+// BOSS 副本狂暴倒计时（秒）：从开局算起，超时即进入狂暴
+export const DUNGEON_BOSS_ENRAGE_SEC = 300;
