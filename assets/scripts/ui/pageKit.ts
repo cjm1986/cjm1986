@@ -94,6 +94,9 @@ export class PageKit {
     }
 
     // 所有局外返回入口统一放在底部黑色区域；保留各页面原有返回去向。
+    // 关键：底条必须挂全屏 overlay。早期实现按调用方传入的 parent 取宽高，
+    // 于是把面板/根节点传进来的页面（设置、通关奖励、结算等）底条落在面板底部，
+    // 看上去按钮跑到屏幕中间。这里统一改挂 overlay，位置永远贴屏幕底。
     mkReturnButton(parent: Node, onBack: () => void, _x: number, _y?: number,
         opt: { width?: number; height?: number; fontSize?: number; text?: string; flat?: boolean } | number = {},
         _legacyHeight?: number): Node {
@@ -104,7 +107,11 @@ export class PageKit {
             ? (o.height ?? 42)
             : (typeof opt === 'number' ? opt : (_legacyHeight ?? 42));
         const text = positioned ? (o.text || '返回主界面') : '返回主界面';
-        return mkBottomReturnButton(parent, onBack, text, width, height,
+        const screen = this.host.overlay && this.host.overlay.isValid ? this.host.overlay : parent;
+        // 已存在底条时先移除，避免叠屏切换后残留两条
+        const stale = (screen as Node).getChildByName('BottomReturn');
+        if (stale && stale.isValid) stale.destroy();
+        return mkBottomReturnButton(screen, onBack, text, width, height,
             positioned ? (o.fontSize ?? 18) : 18, positioned && o.flat === true);
     }
 
