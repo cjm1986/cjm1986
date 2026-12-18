@@ -273,7 +273,7 @@ export class BattleDirector {
             this.host.dungeonSys.clearWaveMechanics(this.host.stageWaveIndex);
             if (this.host.stageIntermission <= 0) {
                 const waveNumber = this.host.stageWaveIndex + 1;
-                this.host.stageIntermission = this.isMainStage() && waveNumber % 10 === 0 ? 2000 : 1500;
+                this.host.stageIntermission = this.isMainStage() && waveNumber % GD.WAVE_CHEST_STEP === 0 ? 2000 : 1500;
             }
         }
         if (this.host.stageElapsed >= def.durationSec) this.host.endStage(false, 'timeout');

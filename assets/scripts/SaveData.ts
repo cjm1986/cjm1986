@@ -89,7 +89,7 @@ export interface RunSnapshot {
     specialKills?: number;      // 特殊怪击杀
     eliteKills?: number;        // 精英/BOSS 击杀
     rageKills?: number;         // 战意期击杀
-    waveChests?: number[];      // 本局已领取的每 10 波宝箱节点
+    waveChests?: number[];      // 本局已领取的每 8 波宝箱节点
 }
 
 export interface StageProgressEntry {
@@ -1635,7 +1635,7 @@ export type StageWaveChestReward = {
     amount: number;
 };
 
-// 每 10 波宝箱：只给一种奖励，数量随机；由战斗内的本局已领集合防重复。
+// 每 8 波宝箱：只给一种奖励，数量随机；由战斗内的本局已领集合防重复。
 export function rollStageWaveChest(wave: number): StageWaveChestReward {
     const roll = Math.random();
     if (roll < 1 - WAVE_CHEST_SOUL_RATIO) {

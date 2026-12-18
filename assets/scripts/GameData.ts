@@ -427,6 +427,8 @@ export interface StageDef {
 export const STAGE_WAVES_PER_STAGE = 60;
 /** 精英波锚点：60 波内每 12 波来一只精英（12/24/36/48），末波留给 BOSS */
 export const STAGE_ELITE_WAVE_STEP = 12;
+/** 局内通关宝箱节奏：60 波内每 8 波一个（8/16/24/32/40/48/56），一关 7 个 */
+export const WAVE_CHEST_STEP = 8;
 /** 每 10 关一个关底 BOSS，按进度线性取；100 关正好用完 10 个 */
 const STAGE_BOSSES = [
     'elite_oathburn', 'elite_gapblade', 'elite_stormtongue', 'elite_bloodbind',

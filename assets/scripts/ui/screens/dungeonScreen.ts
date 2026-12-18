@@ -401,7 +401,7 @@ export class DungeonScreen {
         return highest;
     }
 
-    // ===== 出征准备：仅保留每 10 波宝箱与体力开战 =====
+    // ===== 出征准备：仅保留每 8 波宝箱与体力开战 =====
     showSortie(stageId: number): void {
         const requested = Math.max(1, Math.min(GD.STAGE_DEFS.length, stageId));
         const selected = isStageUnlocked(requested) ? requested : this.highestUnlockedStage();
@@ -414,7 +414,7 @@ export class DungeonScreen {
             stroke: '#7E6B49', strokeWidth: 2, radius: 10, shadow: true,
         });
         rewardCard.addComponent(BlockInputEvents);
-        mkLabel(ov, '每 10 波可领取通关宝箱', 22, UI.gold, 0, 260, W - 110, 34,
+        mkLabel(ov, '每 8 波可领取通关宝箱', 22, UI.gold, 0, 260, W - 110, 34,
             { bold: true, wrap: false });
         mkLabel(ov, '随机获得财宝或战魂', 17, UI.muted, 0, 226, W - 110, 28,
             { wrap: false });

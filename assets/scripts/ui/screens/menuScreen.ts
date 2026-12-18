@@ -434,7 +434,7 @@ export class MenuScreen {
 
         // CTA 主按钮：放大并水平居中，底部与属性栏保留间距。
         this.mkMainAction(root, 0, -216, 420, 104, '开始征战',
-            `消耗 ${STAMINA_COST_PER_RUN} 点体力 · 每 10 波有宝箱`,
+            `消耗 ${STAMINA_COST_PER_RUN} 点体力 · 每 8 波有宝箱`,
             () => this.host.showSortie(selectedStage));
 
         // 账号等级与六项属性共用一块成长底板，数值均来自当前存档。

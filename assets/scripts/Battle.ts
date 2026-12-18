@@ -298,7 +298,7 @@ export class Battle {
     private nestFury = false;
     private guardAuraNode: Node | null = null;
     private guardAuraOp: UIOpacity | null = null;
-    // 本局每 10 波宝箱已领取节点，防止同一波重复领取
+    // 本局每 8 波宝箱已领取节点，防止同一波重复领取
     private claimedWaveChests = new Set<number>();
     private waveRewardLayer: Node | null = null;
     private waveRewardToasts: WaveRewardToast[] = [];
@@ -862,7 +862,9 @@ export class Battle {
 
     // ===== 关卡固定波次 =====
     private claimWaveChest(wave: number): void {
-        if (wave < 10 || wave % 10 !== 0 || this.claimedWaveChests.has(wave)) return;
+        // 节奏由 WAVE_CHEST_STEP 统一控制（当前 8 波一个，60 波共 7 个）
+        const step = GD.WAVE_CHEST_STEP;
+        if (wave < step || wave % step !== 0 || this.claimedWaveChests.has(wave)) return;
         this.claimedWaveChests.add(wave);
         const reward = rollStageWaveChest(wave);
         this.showWaveRewardToast(wave, reward);

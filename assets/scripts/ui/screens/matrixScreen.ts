@@ -37,7 +37,7 @@ export class MatrixScreen {
         const soulBadge = mkResourceBadge(ov, `战魂 ${GD.formatNum(save.skinFragments)}`,
             0, top - 118, 300, { icon: 'soul', iconFrame: this.host.sf('mainicon/soul'),
                 iconW: 38, iconH: 48, color: '#E0C58D', fontSize: 19 });
-        tap(soulBadge, () => this.host.toast('战魂可通过每 10 波宝箱与财宝商店获得', top - 166));
+        tap(soulBadge, () => this.host.toast('战魂可通过每 8 波宝箱与财宝商店获得', top - 166));
 
         // 圣剑/战意与两侧成长面板整体上移，收紧资源栏下方的空白；列表内部间距保持不变。
         const viewTop = top - 146;
