@@ -44,6 +44,8 @@ import { BattleDungeon } from './battle/battleDungeon';
 import type { BattleDungeonHost } from './battle/battleDungeon';
 import { BattleProjectile } from './battle/battleProjectile';
 import type { BattleProjectileHost } from './battle/battleProjectile';
+import { BattleDamage } from './battle/battleDamage';
+import type { BattleDamageHost } from './battle/battleDamage';
 
 import {
     BATTLE_BOTTOM_LIFT, BATTLE_ITEM_SIGILS, BATTLE_TOP_GAP, BattleResult, BG_THEMES, BITE_INTERVAL_MS, BITE_WINDUP_MS, BLADE_HIT_DAMAGE, BladeWave, Blood, BLOOD_MAX, Boss, BOSS_TEMP_TINT, BossClawFx, BossTier, BOTTOM_RAIL_H, CHARGE_DASH_MS, CHARGE_DASH_SPEED, CHARGE_RECOVER_MS, CHARGE_TRIGGER_DIST, CHARGE_WINDUP_MS, Chest, CHEST_MAX, CONTACT_CAP_MULT, CONTACT_HP_CAP_RATIO, DARK_MOB_ART_ENABLED, DARK_MOB_HEIGHT, DEATH_ANIM_MAX, DeathAnim, DIFF_ATK_GROWTH, DIFF_GROWTH, DUNGEON_BOSS_ENRAGE_SEC, DUNGEON_GATE_STUN_MS, DungeonMechanic, DungeonMechanicKind, FLOAT_MAX, FloatText, GROUND_Y, HERO_RATIO, HERO_RING_CY, HERO_RING_LW_CORE, HERO_RING_LW_GLOW, HERO_RING_LW_MID, HERO_RING_R, HP_GROWTH_BONUS_PER_5, HP_GROWTH_PER_LEVEL, HUD_BANNER_BLOCK_H, HUD_TOP_LIFT, HUNT_BALLISTA_MAX_CHARGE, HUNT_STOMP_DAMAGE_RATIO, HUNT_STOMP_INTERRUPT_STAGGER_MS, HUNT_STOMP_WINDUP_MS, K, LANE_MARGIN, LEARNED_SKILL_DOWN, LEARNED_SKILL_ROW_STEP, MOB_ART_SCALE, MOB_BEHAVIOR_CAP, MOB_BEHAVIOR_SCALE, MOB_BEHAVIOR_TINT, MOB_FOOT_ANCHOR, MOB_HARD_CAP, MOB_NODE_POOL_MAX, MOB_NORMAL_BY_KIND, MOB_NORMAL_EXTRA_RATE, MOB_TIER_ATK, MOB_TIER_HP, MOB_TIER_KILLS, MOB_TIER_SCALE, MOB_TIER_SETS, MOB_TIER_WEIGHT, MobBehavior, MobProjectile, Monster, MONSTER_ENTRY_DROP, PLACEHOLDER_BODY, PROJ_HARD_CAP, PROJ_HIT_R, PROJ_SPEED, RAGE_ICON_TRIM, RAGE_WAVE_SCALE, REVIVE_CLEAR_RATIO, RUN_CARD_REROLL_COST, SEPARATE_CELL, SEPARATE_VERTICAL_RATIO, Shock, SHOOTER_INTERVAL_MS, SHOOTER_STANDOFF, SKILL_BTN_DROP, SKILL_CHEST_MAX, SKILL_ICON_CY, SKILL_ICON_D, SKILL_RING_PAD, SkillChest, SKIN_HEAD_CROP, SKIN_SLASH_ALIGN, SLOW_RATIO, Spark, SPAWN_ALPHA_MIN, SPAWN_GUARD_ELITE_MS, SPAWN_GUARD_MOB_MS, SPEED_LABELS, SPEED_TIERS, SPLIT_CHILD_HP, SPLIT_CHILD_SCALE, StageBattleConfig, ULT_ICON_TRIM, ULT_WAVE_SCALE, WAVE_ACTIVE_MAX, WaveRewardToast, WEAPON_ANCHOR_Y, WEAPON_FIRST_DELAY_MS, WEAPON_LEN, WEAPON_SKILL_DAMAGE_MULT,
@@ -353,6 +355,7 @@ export class Battle {
         this.mechanicLayer = mkNode(this.world, 'DungeonMechanics');
         this.dungeonSys = new BattleDungeon(this as unknown as BattleDungeonHost);
         this.shotSys = new BattleProjectile(this as unknown as BattleProjectileHost);
+        this.dmgSys = new BattleDamage(this as unknown as BattleDamageHost);
         // 人物背后的暖色光晕，增强底部站位的存在感（随立绘等比收缩）
         const auraSize = Math.round(260 * HERO_RATIO);
         const auraNode = mkNode(this.playerNode, 'Aura', 0, Math.round(30 * HERO_RATIO), auraSize, auraSize);
@@ -1895,268 +1898,20 @@ export class Battle {
         return 1;
     }
 
-    private damageMonsterAt(index: number, damage: number, weaponSkill = false): number {
-        const m = this.monsters[index];
-        if (!m || m.spawning || !this.isMonsterVisible(m)) return 0;
-        // 处决：血量低于 25% 的怪被任意伤害命中时直接斩杀
-        if (this.cardLvOf('execute') > 0 && m.hp > 0 && m.hp <= m.maxHp * 0.25) {
-            this.spawnFloat('处决', m.x, m.y + m.size * 0.42, STATE.relic, 1, 520);
-            this.killMonsterAt(index);
-            return 1;
-        }
-        // 圣剑/战意只在各自刀光的基础伤害中结算武器属性；此处保留副本技能增伤。
-        if (weaponSkill && this.clock < this.wuBuffUntil) damage = Math.round(damage * 1.25);
-        const eliteMult = m.tier === 'normal' ? 1 : 1 + this.petBuff.eliteDamagePct;
-        damage = Math.max(1, Math.round(damage * this.diffScale() * this.runDamageMult() * eliteMult));
-        // 试炼钟破势：易伤期间受到的伤害提高 15%
-        if (this.clock < m.vulnUntil) damage = Math.max(1, Math.round(damage * 1.15));
-        // 飘字按实际扣血显示，击杀时只显示死前剩余血量
-        const shown = Math.max(0, Math.min(damage, m.hp));
-        if (shown > 0) this.addMerit(shown);
-        m.hp -= damage;
-        audioMgr.play('hit', 0.45, 40);
-        // 小怪不显示血条：受击帧 + 伤害飘字，不额外叠加闪白
-        m.hitUntil = this.clock + 240;
-        if (shown > 0) this.spawnFloat(`-${GD.formatNum(shown)}`, m.x, m.y + m.size * 0.42, '#EBD9C4', 0.75, 480);
-        if (m.hp <= 0) {
-            this.killMonsterAt(index);
-            return 1;
-        }
-        return 0;
-    }
+    // ===== 结算委托 =====
+    // 伤害结算已拆到 battle/battleDamage.ts；这里保留同名公开入口，
+    // 副本层/弹幕层/HUD 通过 host 回调时仍然打到 Battle 身上。
+    private dmgSys!: BattleDamage;
 
-    private killMonsterAt(index: number): void {
-        const m = this.monsters[index];
-        if (!m) return;
-        audioMgr.play('kill', 0.6, 90);
-        // 战意·余怒：每次击杀扣战意剩余冷却，每轮上限 6 秒
-        this.refundRageCdOnKill();
-        // 击杀经验：普通 1、精英 3、BOSS 6、超级 BOSS 12；演武残影不掉落经验奖励
-        if (m.tag !== 'shadow') this.gainXp(GD.xpForTier(m.tier));
-        if (m.kind && m.kind !== 'normal') this.runSpecialKills++;
-        // 不再生成几何布娃娃；原怪节点直接隐藏并回池，保留能量碎光与分裂逻辑。
-        this.releaseMobNode(m.node, m.sprite);
-        for (let j = 0; j < 6; j++) {
-            this.spawnBlood(
-                m.x, m.y,
-                (Math.random() - 0.5) * 5,
-                -Math.random() * 4 - 1,
-                600,
-            );
-        }
-        // 分裂体：死亡时左右各分出一只更小更脆的小体，小体不再二次分裂
-        if (m.behavior === 'splitter' && !m.splitChild) {
-            this.spawnSplitChild(m, -1);
-            this.spawnSplitChild(m, 1);
-        }
-        this.monsters.splice(index, 1);
+    damageMonsterAt(index: number, damage: number, weaponSkill = false): number {
+        return this.dmgSys.damageMonsterAt(index, damage, weaponSkill);
     }
-
-    // 死亡动画：原地播放指定帧，播完淡出并回收节点（普通小怪）或销毁（首领）
-    private playDeathAnim(
-        node: Node, sprite: Sprite, frames: SpriteFrame[],
-        interval: number, fadeDur: number, tilt = 0, sink = 0, poolable = false,
-        placeholderTier = 'normal',
-    ): void {
-        // 并发上限：集中死亡时只保留最近一批动画，超出直接回收节点
-        if (this.deathAnims.length >= DEATH_ANIM_MAX) {
-            if (poolable) this.releaseMobNode(node, sprite);
-            else node.destroy();
-            return;
-        }
-        const list = frames.filter(f => !!f);
-        if (list.length > 0) sprite.spriteFrame = list[0];
-        // 无死亡帧（图集缺失/加载失败）时画几何占位，保证死亡过程可见
-        else {
-            const ut = sprite.node.getComponent(UITransform);
-            this.drawPlaceholderBody(
-                sprite.node,
-                ut ? ut.width : 96 * K,
-                ut ? ut.height : 96 * K,
-                placeholderTier,
-            );
-        }
-        this.deathAnims.push({
-            node, sprite, frames: list, idx: 0, timer: 0, interval,
-            elapsed: 0, total: interval * list.length + fadeDur, fadeDur,
-            tilt, baseY: sprite.node.position.y, sink, poolable,
-        });
+    damageBossAt(index: number, damage: number, weaponSkill = false, raw = false): number {
+        return this.dmgSys.damageBossAt(index, damage, weaponSkill, raw);
     }
+    registerKill(count: number): void { this.dmgSys.registerKill(count); }
+    accountAttackMult(): number { return this.dmgSys.accountAttackMult(); }
 
-    private releaseMobNode(node: Node, sprite: Sprite | null): void {
-        node.active = false;
-        if (this.mobNodePool.length < MOB_NODE_POOL_MAX) {
-            this.mobNodePool.push({ node, sprite });
-        } else {
-            node.destroy();
-        }
-    }
-
-    // 分裂体死亡：在原位左右各生成一只更小更脆的小体，小体不再二次分裂
-    private spawnSplitChild(parent: Monster, dir: number): void {
-        if (this.monsters.length >= MOB_HARD_CAP) return;
-        const size = parent.size * SPLIT_CHILD_SCALE;
-        const artSize = parent.artSize * SPLIT_CHILD_SCALE;
-        const hp = Math.max(1, Math.ceil(parent.maxHp * SPLIT_CHILD_HP));
-        const frames = parent.frames;
-        const frame = frames[0] || parent.sprite.spriteFrame || this.gruntFrames[8] || null;
-        const artHeight = parent.artHeight * SPLIT_CHILD_SCALE;
-        const artWidth = frame ? artHeight * frame.rect.width / frame.rect.height : artSize;
-        const footDrop = parent.footDrop * SPLIT_CHILD_SCALE;
-        const spriteY = parent.staticArt ? artHeight / 2 : artSize * MOB_FOOT_ANCHOR;
-        const x = this.clampToLane(parent.x + dir * parent.size * 0.5, size);
-        // 优先复用死亡回收的节点；小体统一带一点绿色调，便于和本体区分
-        const pooled = this.mobNodePool.pop();
-        let node: Node;
-        let sp: Sprite;
-        if (pooled) {
-            node = pooled.node;
-            sp = pooled.sprite;
-            node.active = true;
-            node.setScale(1, 1, 1);
-            node.angle = 0;
-            setOpacity(node, 255);
-            sp.spriteFrame = frame;
-            sp.color = hex('#D6FFDC', 255);
-            sp.node.angle = 0;
-            sp.node.setScale(1, 1, 1);
-            sp.node.setPosition(0, spriteY, 0);
-            const ut = sp.node.getComponent(UITransform);
-            if (ut) ut.setContentSize(artWidth, artHeight);
-        } else {
-            node = mkNode(this.monsterLayer, 'M');
-            sp = mkSprite(node, frame, 0, spriteY, artWidth, artHeight);
-            sp.color = hex('#D6FFDC', 255);
-        }
-        if (frame) this.clearPlaceholderBody(sp.node);
-        else this.drawPlaceholderBody(sp.node, artSize, artSize, 'normal');
-        const m: Monster = {
-            node, sprite: sp, frames, x, y: parent.y, kind: 'normal', tier: 'normal', hp, maxHp: hp,
-            speed: parent.speed * 1.15,
-            bob: Math.random() * Math.PI * 2, frameIdx: -1, size, artSize, hitUntil: 0,
-            artHeight, footDrop, staticArt: parent.staticArt, artIndex: parent.artIndex,
-            walkPhase: parent.walkPhase + 0.25,
-            slowUntil: 0, frostAt: 0, ultSlowUntil: 0, ultSlowRatio: 0,
-            behavior: null, state: 'walk', stateUntil: 0, fireAt: 0, biteAt: 0, splitChild: true,
-            spawning: true, spawnAt: this.clock, spawnGuard: SPAWN_GUARD_MOB_MS,
-            stunUntil: 0, vulnUntil: 0,
-        };
-        this.monsters.push(m);
-        const sy = Math.max(this.fenceStopY(footDrop), Math.min(this.ceilingY(), parent.y));
-        node.setPosition(x, sy, 0);
-        // 分裂体同样走入场淡入，避免刚裂开就被刀光秒掉
-        setOpacity(node, SPAWN_ALPHA_MIN);
-    }
-
-    // ===== 射手弹丸（全部走对象池，同屏上限 PROJ_HARD_CAP）=====
-
-    // BOSS 图鉴：击杀即写入，首杀发一次性军资并立刻落盘防重复
-    private recordBossCodex(b: Boss): void {
-        // 关卡与副本共用同一份图鉴；首杀只发一次，重复通关不再发奖
-        const key = `${b.tier}_${b.elite}`;
-        if (!GD.BOSS_CODEX.some(d => d.key === key)) return;
-        const entry = save.bossCodex[key] || { kills: 0, first: false };
-        const isFirst = !entry.first;
-        entry.kills += 1;
-        entry.first = true;
-        save.bossCodex[key] = entry;
-        if (isFirst) {
-            const reward = GD.BOSS_FIRST_KILL_GOLD[b.tier] || 0;
-            save.totalGold += reward;
-            this.spawnFloat(`首杀 · 军资 +${GD.formatNum(reward)}`, b.x, b.y + 112,
-                '#FFD36B', 1.8, 1800);
-            this.spawnShock(b.x, b.y, 360, '#FFD36B', 700);
-        }
-        persist();
-    }
-
-    private damageBossAt(index: number, damage: number, weaponSkill = false, raw = false): number {
-        const b = this.bosses[index];
-        if (!b || b.spawning || b.dungeonExecution || !this.isBossVisible(b)) return 0;
-        // raw=true 用于机关按最大生命百分比结算，跳过玩家倍率。
-        if (!raw) {
-            if (weaponSkill && this.clock < this.wuBuffUntil) damage = Math.round(damage * 1.25);
-            damage = Math.max(1, Math.round(damage * this.diffScale() * this.runDamageMult()
-                * (1 + this.petBuff.eliteDamagePct)));
-        }
-        const key = this.dungeonDef()?.key;
-        // 残影演武场：演武残影存活时，首领受到的伤害降低 15%
-        if (key === 'skill_1' && b === this.dungeonBoss
-            && this.dungeonSys.countTaggedMonsters('shadow') > 0) {
-            damage = Math.max(1, Math.round(damage * 0.85));
-        }
-        // 兽王围场：每名存活重甲亲卫使首领受到的伤害降低 10%（上限 20%）
-        if (key === 'pet_3' && b === this.dungeonBoss) {
-            const guards = Math.min(2, this.dungeonSys.countTaggedMonsters('guard'));
-            if (guards > 0) damage = Math.max(1, Math.round(damage * (1 - guards * 0.1)));
-        }
-        // 禁武秘境：首领阶段仍有禁武碑存活时，技能伤害降低 30%
-        if (key === 'skill_3' && b === this.dungeonBoss && weaponSkill
-            && this.dungeonSys.bossStelesAlive() > 0) {
-            damage = Math.max(1, Math.round(damage * 0.7));
-        }
-        // 副本机关易伤：破势/破防/虚弱期间受到的全部伤害提高 15%
-        if (this.clock < b.vulnUntil) damage = Math.max(1, Math.round(damage * 1.15));
-        const shown = Math.max(0, Math.min(damage, b.hp));
-        if (shown > 0) this.addMerit(shown);
-        b.hp -= damage;
-        this.dungeonSys.redrawBossBar(b);
-        if (b.hp > 0) return 0;
-        this.runEliteKills++;
-        // BOSS 经验：精英 3、大 BOSS 6、超级 BOSS 12
-        this.gainXp(GD.xpForTier(b.tier));
-        // 战意·余怒：击杀首领同样返还战意冷却
-        this.refundRageCdOnKill();
-        // 击杀提示统一读 BOSS 自身名字，大 BOSS / 超级 BOSS 不再串用精英图集名
-        this.bricks += 50;
-        this.recordBossCodex(b);
-        // 成就事实：BOSS 死亡瞬间记录残血 1% 反杀 / 广告复活后反杀
-        const hpRatio = this.playerHP / Math.max(1, this.playerMaxHP());
-        const lowHpKill = this.playerHP > 0 && hpRatio <= 0.01;
-        if (lowHpKill) this.runLowHpBossKill = true;
-        if (this.reviveAdUsed) this.runAdReviveBossKill = true;
-        this.spawnFloat(this.stageConfig
-            ? `${b.name}击杀！`
-            : `${b.name}击杀！+50军资`,
-        b.x, b.y + 60, '#FFC857', 1.5, 1500);
-        this.spawnShock(b.x, b.y, 300, '#FFC857', 600);
-        // 饰品独立判定、独立外观：精英 18% / 大 BOSS 45% / 超级 BOSS 必掉
-        const itemChance = b.tier === 'super' ? 1 : b.tier === 'big' ? 0.45 : 0.18;
-        if (Math.random() < itemChance && this.chests.length < CHEST_MAX) {
-            this.chests.push({
-                node: this.makeChest(b.x + 28, b.y + 12, b.tier),
-                x: b.x + 28, y: b.y + 12, age: 0, tier: b.tier,
-            });
-        }
-        // 精英图集 5×4 没有独立死亡行，用末段 5 帧放慢播放，并缓慢倒向一侧后淡出
-        const tiltDir = b.sprite.node.scale.x < 0 ? 1 : -1;
-        this.playDeathAnim(b.node, b.sprite,
-            b.staticArt ? [b.frames[0]] : b.tempArt ? b.frames.slice(0, 3) : b.frames.slice(15, 20),
-            150, 320, tiltDir * 72, 30, false, b.tier);
-        for (let j = 0; j < 20; j++) {
-            this.spawnBlood(
-                b.x, b.y,
-                (Math.random() - 0.5) * 10,
-                -Math.random() * 8 - 2,
-                900,
-            );
-        }
-        if (b.bar && b.bar.isValid) b.bar.destroy();
-        this.bosses.splice(index, 1);
-        if (this.dungeonBoss === b) this.dungeonBoss = null;
-        // 章末指定 BOSS / BOSS 副本死亡立即通关；普通关仍需清完最后一波。
-        // 灰烬兽栏/霜牙兽穴/残影演武场先清完首领召唤的猎犬或残影，再由波次结算通关。
-        const dungeonKey = this.dungeonDef()?.key;
-        const scriptedDungeon = dungeonKey === 'pet_1' || dungeonKey === 'pet_2' || dungeonKey === 'skill_1';
-        if (this.isBossDungeon()
-            || (!scriptedDungeon && this.stageConfig?.def.bossKey === `${b.tier}_${b.elite}`)) {
-            this.endStage(true, 'boss');
-            return 1;
-        }
-        // 超级 BOSS 被清掉即视为通关该百档，非阻塞提醒存档
-        if (b.tier === 'super' && b.milestone > 0) this.showSaveTip(b.milestone);
-        return 1;
-    }
 
     // 通关百档里程碑：窄条提示，只提醒暂停回主界面保存，不暂停战斗，10 秒自动收起
     private showSaveTip(milestone: number): void {
@@ -2177,30 +1932,10 @@ export class Battle {
     }
 
     // ===== 击杀结算 / 击杀里程碑 / 怒气 =====
-    private registerKill(count: number): void {
-        // 军资计数：每只怪 1 点，旧碎骨之握已迁入吸血卡
-        this.bricks += count;
-        this.runRawKills += count;
-        // 击杀统计在全模式累计（关卡是当前唯一 PVE 入口，旧档选优也依赖该字段）
-        save.totalKills += count;
-        // 单局首次达到 30 杀时触发一次慢动作，本局后续不再重复
-        if (!this.runSlowMoDone && this.runRawKills >= 30) {
-            this.runSlowMoDone = true;
-            this.slowMotionUntil = this.clock + 200;
-        }
-    }
-
-    // 固定攻击点数（特训 + 成长页奖励）折算为普攻与技能倍率；无加成时保持原伤害。
-    private accountAttackMult(): number {
-        return (ACCOUNT_BASE_ATTACK + accountAttackBonus(this.runStatLevels.attack || 0)
-            + (save.growthAttackBonus || 0))
-            / ACCOUNT_BASE_ATTACK
-            * (1 + this.petBuff.atkPct);
-    }
 
     // ===== 宠物战斗宿主：目标与伤害均复用本局现有结算 =====
     playerDamageMult(): number {
-        return this.accountAttackMult();
+        return this.dmgSys.accountAttackMult();
     }
 
     get playerX(): number { return this.player.x; }
@@ -2241,11 +1976,11 @@ export class Battle {
         if (healPct > 0) this.healPlayerByAmount(this.playerMaxHP() * healPct);
         const bossIndex = this.bosses.indexOf(target as Boss);
         if (bossIndex >= 0) {
-            return { killed: this.damageBossAt(bossIndex, rawDamage) > 0, boss: true };
+            return { killed: this.dmgSys.damageBossAt(bossIndex, rawDamage) > 0, boss: true };
         }
         const monsterIndex = this.monsters.indexOf(target as Monster);
         if (monsterIndex >= 0) {
-            return { killed: this.damageMonsterAt(monsterIndex, rawDamage) > 0, boss: false };
+            return { killed: this.dmgSys.damageMonsterAt(monsterIndex, rawDamage) > 0, boss: false };
         }
         return { killed: false, boss: false };
     }
@@ -2285,7 +2020,7 @@ export class Battle {
 
     recordPetKills(normal: number, boss: number): void {
         if (normal <= 0 && boss <= 0) return;
-        this.registerKill(normal + boss);
+        this.dmgSys.registerKill(normal + boss);
         this.rewardRunKills(normal, boss);
         this.checkDeath();
     }
@@ -2354,13 +2089,13 @@ export class Battle {
             const m = this.monsters[j];
             const dx = m.x - x, dy = m.y - y;
             if (dx * dx + dy * dy > r2) continue;
-            this.damageMonsterAt(j, damage, true);
+            this.dmgSys.damageMonsterAt(j, damage, true);
         }
         for (let j = this.bosses.length - 1; j >= 0; j--) {
             const b = this.bosses[j];
             const dx = b.x - x, dy = b.y - y;
             if (dx * dx + dy * dy > r2) continue;
-            this.damageBossAt(j, damage, true);
+            this.dmgSys.damageBossAt(j, damage, true);
         }
     }
 
@@ -2379,7 +2114,7 @@ export class Battle {
     private critDamageNow(): number {
         return (2 + this.cardLvOf('crit') * 0.1
             + accountCritDamageBonus(this.runStatLevels.critDamage || 0))
-            * this.accountAttackMult();
+            * this.dmgSys.accountAttackMult();
     }
 
     private critBossDamageNow(): number {
@@ -2418,7 +2153,7 @@ export class Battle {
         const cardDamageMult = weaponSkillDamageCardMult(kind, this.cardLvOf('rageExtend'))
             // 圣剑·裁决：只加圣剑伤害
             * (isUlt ? 1 + this.cardLvOf('holyJudge') * 0.6 : 1);
-        return BLADE_HIT_DAMAGE * WEAPON_SKILL_DAMAGE_MULT * this.accountAttackMult()
+        return BLADE_HIT_DAMAGE * WEAPON_SKILL_DAMAGE_MULT * this.dmgSys.accountAttackMult()
             * attackMult * cardDamageMult * critMult;
     }
 
@@ -3596,7 +3331,7 @@ export class Battle {
             const dx = m.x - x, dy = m.y - y;
             if (dx * dx + dy * dy > r2) continue;
             // 与普通死亡一致回对象池，避免 BOSS 入场清场时丢掉可复用节点
-            this.releaseMobNode(m.node, m.sprite);
+            this.dmgSys.releaseMobNode(m.node, m.sprite);
             this.monsters.splice(i, 1);
         }
         for (let i = this.projectiles.length - 1; i >= 0; i--) {
@@ -4473,7 +4208,7 @@ export class Battle {
             setOpacity(d.node, Math.round(255 * (1 - fadeP)));
             if (d.elapsed >= d.total) {
                 // 普通小怪节点回池复用；首领节点保持原逻辑销毁
-                if (d.poolable) this.releaseMobNode(d.node, d.sprite);
+                if (d.poolable) this.dmgSys.releaseMobNode(d.node, d.sprite);
                 else d.node.destroy();
                 this.deathAnims.splice(i, 1);
             }
